@@ -133,10 +133,23 @@ test("top rated prefers rating and requires two reviews", async () => {
   assert.deepEqual((await getTopRatedCanteens(6)).map((c) => c.addressKey), ["best", "ok"]);
 });
 
-test("rate limit counts forwarded clients separately", async () => {
-  const remaining = async (ip) =>
-    (await post("/api/tilbakemelding", { message: "" }, { "x-forwarded-for": ip })).headers.get("ratelimit-remaining");
-  assert.equal(await remaining("1.1.1.1"), await remaining("2.2.2.2"));
-  // A forged leading entry must not give a fresh allowance
-  assert.notEqual(await remaining("9.9.9.9, 1.1.1.1"), await remaining("8.8.8.8, 1.1.1.1"));
+const sendFeedback = (forwardedFor) =>
+  post("/api/tilbakemelding", { message: "" }, { "x-forwarded-for": forwardedFor });
+
+test("rate limit follows the visitor, not the changing Google edge address", async () => {
+  const remaining = async (forwardedFor) =>
+    Number((await sendFeedback(forwardedFor)).headers.get("ratelimit-remaining"));
+  const first = await remaining("1.1.1.1, 10.0.0.1");
+  assert.equal(await remaining("1.1.1.1, 10.0.0.2"), first - 1);
+  assert.equal(await remaining("2.2.2.2, 10.0.0.1"), first);
+});
+
+// Keep last: this uses up the shared write limit for the whole process
+test("forged addresses cannot get past the shared write limit", async () => {
+  const statuses = [];
+  for (let i = 0; i < 301; i++) {
+    statuses.push((await sendFeedback(`10.1.${i >> 8}.${i & 255}, 3.3.3.3`)).status);
+  }
+  assert.equal(statuses[0], 200);
+  assert.equal(statuses.at(-1), 429);
 });

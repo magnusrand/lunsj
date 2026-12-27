@@ -31,9 +31,11 @@ const {
 
 const expressApp = express();
 
-// Trust only the hop added by Google's front end, so clients cannot choose their
-// own rate-limit key with a forged X-Forwarded-For header.
-expressApp.set("trust proxy", 1);
+// Through Firebase Hosting, X-Forwarded-For is "visitor, Google edge", and the
+// edge address changes between requests. Two hops makes req.ip the visitor.
+// Requests sent straight to the function URL can forge the visitor address, so
+// the shared limits below also cap total traffic per instance.
+expressApp.set("trust proxy", 2);
 
 /** Express 4 does not catch rejected promises, which would crash the process. */
 function asyncRoute(handler) {
@@ -74,12 +76,24 @@ const searchLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
-expressApp.post("/api/sok-bedrift", searchLimiter);
-expressApp.post("/api/anmeldelse", writeLimiter);
-expressApp.post("/api/endre-anmeldelse", writeLimiter);
-expressApp.post("/api/velg-bedrift", selectCompanyLimiter);
-expressApp.post("/api/legg-til-kantine", writeLimiter);
-expressApp.post("/api/tilbakemelding", writeLimiter);
+/** Limit for all visitors combined, regardless of address. */
+function sharedLimiter(max) {
+  return rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max,
+    keyGenerator: () => "all",
+    standardHeaders: false,
+    legacyHeaders: false,
+  });
+}
+const sharedWriteLimiter = sharedLimiter(300);
+const sharedSearchLimiter = sharedLimiter(3000);
+expressApp.post("/api/sok-bedrift", searchLimiter, sharedSearchLimiter);
+expressApp.post("/api/anmeldelse", writeLimiter, sharedWriteLimiter);
+expressApp.post("/api/endre-anmeldelse", writeLimiter, sharedWriteLimiter);
+expressApp.post("/api/velg-bedrift", selectCompanyLimiter, sharedWriteLimiter);
+expressApp.post("/api/legg-til-kantine", writeLimiter, sharedWriteLimiter);
+expressApp.post("/api/tilbakemelding", writeLimiter, sharedWriteLimiter);
 
 expressApp.set("view engine", "ejs");
 expressApp.set("views", path.join(__dirname, "views"));
