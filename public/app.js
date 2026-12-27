@@ -136,6 +136,10 @@
     }
   });
 
+  resultsContainer.addEventListener("click", function (e) {
+    if (e.target.closest("[data-close-results]")) closeResults();
+  });
+
   // Click outside closes results
   document.addEventListener("click", function (e) {
     if (!combobox || !combobox.contains(e.target)) {
