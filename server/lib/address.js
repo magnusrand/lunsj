@@ -14,7 +14,7 @@ function normalizeAddress(street, postalCode, city) {
     .replace(/[^a-zæøå0-9\s-]/g, "")
     .replace(/\s+/g, "-");
 
-  const cleanPostal = postalCode.trim();
+  const cleanPostal = postalCode.trim().replace(/[^a-z0-9-]/gi, "");
   const cleanCity = city
     .trim()
     .toLowerCase()

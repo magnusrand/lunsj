@@ -1,7 +1,7 @@
 const path = require("path");
 const express = require("express");
 const helmet = require("helmet");
-const rateLimit = require("express-rate-limit");
+const { rateLimit } = require("express-rate-limit");
 const { onRequest } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
 
@@ -10,6 +10,7 @@ admin.initializeApp();
 const { searchCompanies, getCompany } = require("./lib/brreg");
 const { normalizeAddress } = require("./lib/address");
 const { geocodeAddress } = require("./lib/kartverket");
+const { text, documentId, parseReview } = require("./lib/validation");
 const {
   getCanteen,
   createOrUpdateCanteen,
@@ -29,6 +30,15 @@ const {
 } = require("./lib/firestore");
 
 const expressApp = express();
+
+// Trust only the hop added by Google's front end, so clients cannot choose their
+// own rate-limit key with a forged X-Forwarded-For header.
+expressApp.set("trust proxy", 1);
+
+/** Express 4 does not catch rejected promises, which would crash the process. */
+function asyncRoute(handler) {
+  return (req, res, next) => handler(req, res, next).catch(next);
+}
 
 expressApp.use(
   helmet({
@@ -58,6 +68,13 @@ const selectCompanyLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
+const searchLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+expressApp.post("/api/sok-bedrift", searchLimiter);
 expressApp.post("/api/anmeldelse", writeLimiter);
 expressApp.post("/api/endre-anmeldelse", writeLimiter);
 expressApp.post("/api/velg-bedrift", selectCompanyLimiter);
@@ -68,6 +85,14 @@ expressApp.set("view engine", "ejs");
 expressApp.set("views", path.join(__dirname, "views"));
 expressApp.use(express.urlencoded({ extended: true }));
 expressApp.use(express.json());
+expressApp.use((req, res, next) => {
+  req.body = req.body || {};
+  next();
+});
+expressApp.use("/api", (req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+});
 
 /**
  * Redirect to a canteen page.
@@ -84,8 +109,14 @@ function redirectToCanteen(req, res, addressKey, query) {
   return res.redirect(303, url);
 }
 
+/** The client may only pick a canteen that exists at the submitted address. */
+async function isCanteenAtAddress(addressKey, baseAddressKey) {
+  const canteens = await getCanteensAtAddress(baseAddressKey);
+  return canteens.some((canteen) => canteen.addressKey === addressKey);
+}
+
 // Landing page
-expressApp.get("/", async (req, res) => {
+expressApp.get("/", asyncRoute(async (req, res) => {
   try {
     const [topCanteens, topRatedCanteens] = await Promise.all([
       getTopCanteens(6).catch((e) => { console.error("getTopCanteens error:", e); return []; }),
@@ -96,12 +127,13 @@ expressApp.get("/", async (req, res) => {
     console.error("Error loading landing page:", err);
     res.render("index", { topCanteens: [], topRatedCanteens: [] });
   }
-});
+}));
 
 // Canteen page
-expressApp.get("/kantine/:addressKey", async (req, res) => {
+expressApp.get("/kantine/:addressKey", asyncRoute(async (req, res) => {
   try {
-    const canteen = await getCanteen(req.params.addressKey);
+    const addressKey = documentId(req.params.addressKey);
+    const canteen = addressKey && (await getCanteen(addressKey));
     if (!canteen) {
       return res.status(404).render("404");
     }
@@ -125,11 +157,11 @@ expressApp.get("/kantine/:addressKey", async (req, res) => {
     console.error("Error loading canteen:", err);
     res.status(500).render("error", { message: "Noe gikk galt." });
   }
-});
+}));
 
 // Search companies via Brreg
-expressApp.post("/api/sok-bedrift", async (req, res) => {
-  const query = (req.body.query || "").trim();
+expressApp.post("/api/sok-bedrift", asyncRoute(async (req, res) => {
+  const query = text(req.body.query, 100);
   if (query.length < 2) {
     return res.send("");
   }
@@ -140,13 +172,14 @@ expressApp.post("/api/sok-bedrift", async (req, res) => {
     console.error("Brreg search error:", err);
     res.send('<p class="error-text">Søket feilet. Prøv igjen.</p>');
   }
-});
+}));
 
 // Select company -> create/find canteen -> redirect
 // Two-step flow: first call checks for existing canteens, second call (with canteenChoice) creates/selects
-expressApp.post("/api/velg-bedrift", async (req, res) => {
-  const { orgnr, canteenChoice, selectedCanteen, canteenName } = req.body;
-  if (!orgnr) {
+expressApp.post("/api/velg-bedrift", asyncRoute(async (req, res) => {
+  const orgnr = text(req.body.orgnr);
+  const { canteenChoice, selectedCanteen } = req.body;
+  if (!/^\d{9}$/.test(orgnr)) {
     return res.status(400).send("Mangler organisasjonsnummer.");
   }
   try {
@@ -171,12 +204,15 @@ expressApp.post("/api/velg-bedrift", async (req, res) => {
 
     // Second call: user has made a choice
     if (canteenChoice === "existing" && selectedCanteen) {
+      if (!(await isCanteenAtAddress(selectedCanteen, baseAddressKey))) {
+        return res.send('<p class="error-text">Fant ikke kantinen. Prøv igjen.</p>');
+      }
       await createOrUpdateCanteen(selectedCanteen, company, { baseAddressKey, coordinates });
       return redirectToCanteen(req, res, selectedCanteen);
     }
     if (canteenChoice === "new") {
       const newKey = await getNextCanteenKey(baseAddressKey);
-      const trimmedName = (canteenName || "").trim();
+      const trimmedName = text(req.body.canteenName, 100);
       await createOrUpdateCanteen(newKey, company, {
         baseAddressKey,
         canteenName: trimmedName || undefined,
@@ -209,14 +245,15 @@ expressApp.post("/api/velg-bedrift", async (req, res) => {
     console.error("Select company error:", err);
     res.send('<p class="error-text">Noe gikk galt. Prøv igjen.</p>');
   }
-});
+}));
 
 // Submit review
-expressApp.post("/api/anmeldelse", async (req, res) => {
-  const { addressKey, rating, comment, companyName, clientId, paymentType, price, servingType, employeeDiscount } = req.body;
-  const ratingNum = parseInt(rating, 10);
+expressApp.post("/api/anmeldelse", asyncRoute(async (req, res) => {
+  const addressKey = documentId(req.body.addressKey);
+  const clientId = text(req.body.clientId, 100);
+  const review = parseReview(req.body);
 
-  if (!addressKey || !ratingNum || ratingNum < 1 || ratingNum > 5) {
+  if (!addressKey || !review.rating) {
     return res.send(
       '<p class="error-text">Ugyldig anmeldelse. Velg en rating.</p>'
     );
@@ -227,22 +264,11 @@ expressApp.post("/api/anmeldelse", async (req, res) => {
     );
   }
 
-  // Parse optional info fields
-  const priceNum = price ? parseInt(price, 10) : null;
-  const empDiscount = employeeDiscount === "true" ? true : employeeDiscount === "false" ? false : null;
-  const validPaymentTypes = ["subscription", "per_visit"];
-  const validServingTypes = ["buffet", "specific_dish", "by_weight"];
-
   try {
     const result = await addReview(addressKey, {
-      rating: ratingNum,
-      comment: (comment || "").trim().substring(0, 500),
-      companyName: companyName || "",
+      ...review,
+      companyName: text(req.body.companyName),
       clientId,
-      paymentType: validPaymentTypes.includes(paymentType) ? paymentType : null,
-      price: priceNum && priceNum > 0 ? priceNum : null,
-      servingType: validServingTypes.includes(servingType) ? servingType : null,
-      employeeDiscount: empDiscount,
     });
 
     if (result.duplicate) {
@@ -251,27 +277,28 @@ expressApp.post("/api/anmeldelse", async (req, res) => {
       );
     }
 
-    return redirectToCanteen(req, res, addressKey, ratingNum <= 2 ? "low_score=1" : undefined);
+    return redirectToCanteen(req, res, addressKey, review.rating <= 2 ? "low_score=1" : undefined);
   } catch (err) {
     console.error("Review error:", err);
     res.send('<p class="error-text">Kunne ikke lagre anmeldelsen. Prøv igjen.</p>');
   }
-});
+}));
 
 // Get user's existing review (for edit mode)
-expressApp.get("/api/min-anmeldelse/:addressKey", async (req, res) => {
-  const clientId = (req.query.clientId || "").trim();
-  if (!clientId) return res.status(204).send("");
+expressApp.get("/api/min-anmeldelse/:addressKey", asyncRoute(async (req, res) => {
+  const addressKey = documentId(req.params.addressKey);
+  const clientId = text(req.query.clientId, 100);
+  if (!addressKey || !clientId) return res.status(204).send("");
 
   try {
-    const review = await getReviewByClientId(req.params.addressKey, clientId);
+    const review = await getReviewByClientId(addressKey, clientId);
     if (!review) return res.status(204).send("");
 
-    const canteen = await getCanteen(req.params.addressKey);
+    const canteen = await getCanteen(addressKey);
     if (!canteen) return res.status(204).send("");
 
     res.render("partials/review-form", {
-      addressKey: req.params.addressKey,
+      addressKey,
       companies: canteen.companies || [],
       review,
     });
@@ -279,14 +306,16 @@ expressApp.get("/api/min-anmeldelse/:addressKey", async (req, res) => {
     console.error("Get my review error:", err);
     res.status(204).send("");
   }
-});
+}));
 
 // Update existing review
-expressApp.post("/api/endre-anmeldelse", async (req, res) => {
-  const { addressKey, reviewId, rating, comment, companyName, clientId, paymentType, price, servingType, employeeDiscount } = req.body;
-  const ratingNum = parseInt(rating, 10);
+expressApp.post("/api/endre-anmeldelse", asyncRoute(async (req, res) => {
+  const addressKey = documentId(req.body.addressKey);
+  const reviewId = documentId(req.body.reviewId);
+  const clientId = text(req.body.clientId, 100);
+  const review = parseReview(req.body);
 
-  if (!addressKey || !reviewId || !ratingNum || ratingNum < 1 || ratingNum > 5) {
+  if (!addressKey || !reviewId || !review.rating) {
     return res.send(
       '<p class="error-text">Ugyldig anmeldelse. Velg en rating.</p>'
     );
@@ -297,40 +326,23 @@ expressApp.post("/api/endre-anmeldelse", async (req, res) => {
     );
   }
 
-  const priceNum = price ? parseInt(price, 10) : null;
-  const empDiscount = employeeDiscount === "true" ? true : employeeDiscount === "false" ? false : null;
-  const validPaymentTypes = ["subscription", "per_visit"];
-  const validServingTypes = ["buffet", "specific_dish", "by_weight"];
-
   try {
-    // Verify the review belongs to this client
-    const existing = await getReviewByClientId(addressKey, clientId);
-    if (!existing || existing.id !== reviewId) {
+    const result = await updateReview(addressKey, reviewId, clientId, review);
+    if (result.notFound) {
       return res.send(
         '<p class="error-text">Kunne ikke finne anmeldelsen din.</p>'
       );
     }
 
-    const newData = {
-      rating: ratingNum,
-      comment: (comment || "").trim().substring(0, 500),
-      paymentType: validPaymentTypes.includes(paymentType) ? paymentType : null,
-      price: priceNum && priceNum > 0 ? priceNum : null,
-      servingType: validServingTypes.includes(servingType) ? servingType : null,
-      employeeDiscount: empDiscount,
-    };
-
-    await updateReview(addressKey, reviewId, existing, newData);
-
-    return redirectToCanteen(req, res, addressKey, ratingNum <= 2 ? "low_score=1" : undefined);
+    return redirectToCanteen(req, res, addressKey, review.rating <= 2 ? "low_score=1" : undefined);
   } catch (err) {
     console.error("Update review error:", err);
     res.send('<p class="error-text">Kunne ikke oppdatere anmeldelsen. Prøv igjen.</p>');
   }
-});
+}));
 
 // Recent reviews (HTMX lazy load)
-expressApp.get("/api/siste-anmeldelser", async (req, res) => {
+expressApp.get("/api/siste-anmeldelser", asyncRoute(async (req, res) => {
   try {
     const reviews = await getRecentReviews(3);
     res.render("partials/recent-reviews", { reviews });
@@ -338,7 +350,7 @@ expressApp.get("/api/siste-anmeldelser", async (req, res) => {
     console.error("Recent reviews error:", err);
     res.send("");
   }
-});
+}));
 
 // Manual canteen form
 expressApp.get("/api/manuell-kantine", (req, res) => {
@@ -346,13 +358,14 @@ expressApp.get("/api/manuell-kantine", (req, res) => {
 });
 
 // Manual canteen creation
-expressApp.post("/api/legg-til-kantine", async (req, res) => {
-  const { companyName, street, postalCode, city, canteenChoice, selectedCanteen, canteenName } = req.body;
+expressApp.post("/api/legg-til-kantine", asyncRoute(async (req, res) => {
+  const { canteenChoice, selectedCanteen } = req.body;
 
-  const trimmedCompany = (companyName || "").trim();
-  const trimmedStreet = (street || "").trim();
-  const trimmedPostal = (postalCode || "").trim();
-  const trimmedCity = (city || "").trim();
+  const trimmedCompany = text(req.body.companyName);
+  const trimmedStreet = text(req.body.street);
+  const trimmedPostal = text(req.body.postalCode);
+  const trimmedCity = text(req.body.city, 100);
+  const trimmedCanteenName = text(req.body.canteenName, 100);
 
   if (!trimmedCompany || !trimmedStreet || !trimmedPostal || !trimmedCity) {
     return res.send('<p class="error-text">Alle feltene m&aring; fylles ut.</p>');
@@ -367,6 +380,9 @@ expressApp.post("/api/legg-til-kantine", async (req, res) => {
 
     // Second call: user picked an existing canteen
     if (canteenChoice === "existing" && selectedCanteen) {
+      if (!(await isCanteenAtAddress(selectedCanteen, baseAddressKey))) {
+        return res.send('<p class="error-text">Fant ikke kantinen. Prøv igjen.</p>');
+      }
       await createManualCanteen(selectedCanteen, {
         street: trimmedStreet,
         postalCode: trimmedPostal,
@@ -381,7 +397,6 @@ expressApp.post("/api/legg-til-kantine", async (req, res) => {
     // Second call: user chose to create a new canteen
     if (canteenChoice === "new") {
       const newKey = await getNextCanteenKey(baseAddressKey);
-      const trimmedCanteenName = (canteenName || "").trim();
       await createManualCanteen(newKey, {
         street: trimmedStreet,
         postalCode: trimmedPostal,
@@ -403,6 +418,7 @@ expressApp.post("/api/legg-til-kantine", async (req, res) => {
         canteens: existingCanteens,
         companyName: trimmedCompany,
         street: trimmedStreet,
+        canteenName: trimmedCanteenName,
         manualAddress: { street: trimmedStreet, postalCode: trimmedPostal, city: trimmedCity },
       });
     }
@@ -414,6 +430,7 @@ expressApp.post("/api/legg-til-kantine", async (req, res) => {
       city: trimmedCity,
       companyName: trimmedCompany,
       baseAddressKey,
+      canteenName: trimmedCanteenName || undefined,
       coordinates,
     });
     return redirectToCanteen(req, res, baseAddressKey);
@@ -421,11 +438,11 @@ expressApp.post("/api/legg-til-kantine", async (req, res) => {
     console.error("Manual canteen error:", err);
     res.send('<p class="error-text">Noe gikk galt. Pr&oslash;v igjen.</p>');
   }
-});
+}));
 
 // Submit feedback
-expressApp.post("/api/tilbakemelding", async (req, res) => {
-  const message = (req.body.message || "").trim();
+expressApp.post("/api/tilbakemelding", asyncRoute(async (req, res) => {
+  const message = text(req.body.message, 1001);
   if (!message || message.length > 1000) {
     return res.send('<p class="error-text">Tilbakemeldingen er tom eller for lang.</p>');
   }
@@ -436,10 +453,10 @@ expressApp.post("/api/tilbakemelding", async (req, res) => {
     console.error("Feedback error:", err);
     res.send('<p class="error-text">Kunne ikke sende tilbakemeldingen. Prøv igjen.</p>');
   }
-});
+}));
 
 // Map page
-expressApp.get("/kart", async (req, res) => {
+expressApp.get("/kart", asyncRoute(async (req, res) => {
   try {
     const canteens = await getAllCanteensWithCoordinates();
     const focusKey = req.query.kantine || null;
@@ -449,11 +466,19 @@ expressApp.get("/kart", async (req, res) => {
     console.error("Error loading map:", err);
     res.status(500).render("error", { message: "Noe gikk galt." });
   }
-});
+}));
 
 // 404 catch-all
 expressApp.use((req, res) => {
   res.status(404).render("404");
+});
+
+// Express identifies error handlers by their four parameters
+expressApp.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err.status >= 400 && err.status < 500 ? err.status : 500;
+  if (status === 500) console.error("Unhandled request error:", err);
+  res.status(status).render("error", { message: "Noe gikk galt." });
 });
 
 exports.app = onRequest({ region: "europe-west1", maxInstances: 10 }, expressApp);

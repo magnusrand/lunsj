@@ -219,24 +219,22 @@ async function createManualCanteen(addressKey, { street, postalCode, city, compa
  * Add a review to a canteen's subcollection.
  * Uses a transaction to update the canteen's aggregate fields.
  * Returns { duplicate: true } if the clientId already submitted a review.
+ * The check runs inside the transaction so simultaneous submits cannot both pass.
  */
 async function addReview(addressKey, { rating, comment, companyName, clientId, paymentType, price, servingType, employeeDiscount }) {
   const canteenRef = db().collection("canteens").doc(addressKey);
   const reviewsRef = canteenRef.collection("reviews");
 
-  // Check for duplicate
-  const existing = await reviewsRef.where("clientId", "==", clientId).limit(1).get();
-  if (!existing.empty) {
-    return { duplicate: true };
-  }
-
-  await db().runTransaction(async (tx) => {
+  return db().runTransaction(async (tx) => {
     const canteenDoc = await tx.get(canteenRef);
     if (!canteenDoc.exists) {
       throw new Error("Canteen not found");
     }
+    const existing = await tx.get(reviewsRef.where("clientId", "==", clientId).limit(1));
+    if (!existing.empty) return { duplicate: true };
 
     const data = canteenDoc.data();
+    const knownCompany = (data.companies || []).some((c) => c.name === companyName);
     const newTotal = (data.totalReviews || 0) + 1;
     const dist = data.ratingDistribution || { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
     dist[rating] = (dist[rating] || 0) + 1;
@@ -290,7 +288,7 @@ async function addReview(addressKey, { rating, comment, companyName, clientId, p
     const reviewData = {
       rating,
       comment,
-      companyName,
+      companyName: knownCompany ? companyName : "",
       clientId,
       createdAt: FieldValue.serverTimestamp(),
     };
@@ -301,9 +299,8 @@ async function addReview(addressKey, { rating, comment, companyName, clientId, p
 
     const newReviewRef = reviewsRef.doc();
     tx.set(newReviewRef, reviewData);
+    return { duplicate: false };
   });
-
-  return { duplicate: false };
 }
 
 /**
@@ -326,14 +323,20 @@ async function getReviewByClientId(addressKey, clientId) {
 
 /**
  * Update an existing review and adjust canteen aggregates in a transaction.
+ * Returns { notFound: true } unless the review belongs to clientId.
  */
-async function updateReview(addressKey, reviewId, oldData, newData) {
+async function updateReview(addressKey, reviewId, clientId, newData) {
   const canteenRef = db().collection("canteens").doc(addressKey);
   const reviewRef = canteenRef.collection("reviews").doc(reviewId);
 
-  await db().runTransaction(async (tx) => {
+  return db().runTransaction(async (tx) => {
     const canteenDoc = await tx.get(canteenRef);
-    if (!canteenDoc.exists) throw new Error("Canteen not found");
+    if (!canteenDoc.exists) return { notFound: true };
+    const reviewDoc = await tx.get(reviewRef);
+    if (!reviewDoc.exists || reviewDoc.data().clientId !== clientId) {
+      return { notFound: true };
+    }
+    const oldData = reviewDoc.data();
 
     const canteen = canteenDoc.data();
     const dist = canteen.ratingDistribution || { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
@@ -434,6 +437,7 @@ async function updateReview(addressKey, reviewId, oldData, newData) {
     else reviewUpdate.employeeDiscount = FieldValue.delete();
 
     tx.update(reviewRef, reviewUpdate);
+    return { notFound: false };
   });
 }
 
@@ -468,20 +472,24 @@ async function getTopCanteens(limit = 6) {
 
 /**
  * Get top rated canteens by average rating (minimum 2 reviews).
+ * Reads best-rated first, in pages, and skips canteens with too few reviews.
  */
 async function getTopRatedCanteens(limit = 6) {
-  const snapshot = await db()
+  const pageSize = 50;
+  const query = db()
     .collection("canteens")
-    .where("totalReviews", ">=", 2)
-    .orderBy("totalReviews")
+    .where("averageRating", ">", 0)
     .orderBy("averageRating", "desc")
-    .limit(limit * 3)
-    .get();
+    .limit(pageSize);
 
-  return snapshot.docs
-    .map((doc) => doc.data())
-    .sort((a, b) => b.averageRating - a.averageRating)
-    .slice(0, limit);
+  const canteens = [];
+  let page = await query.get();
+  while (true) {
+    canteens.push(...page.docs.map((doc) => doc.data()).filter((c) => c.totalReviews >= 2));
+    if (canteens.length >= limit || page.size < pageSize) break;
+    page = await query.startAfter(page.docs[page.size - 1]).get();
+  }
+  return canteens.slice(0, limit);
 }
 
 /**

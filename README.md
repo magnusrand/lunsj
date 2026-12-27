@@ -15,7 +15,7 @@ En nettapp for å vurdere og oppdage kantiner på norske arbeidsplasser. Ansatte
 | Lag | Teknologi |
 |-----|-----------|
 | Frontend | EJS, HTMX, vanilla JS, CSS |
-| Backend | Node.js 20, Express |
+| Backend | Node.js 24, Express |
 | Database | Firestore |
 | Hosting | Firebase Hosting + Cloud Functions |
 | Eksternt API | Brønnøysundregistrene (Brreg) |
@@ -43,7 +43,7 @@ En nettapp for å vurdere og oppdage kantiner på norske arbeidsplasser. Ansatte
 
 ### Forutsetninger
 
-- Node.js 20+
+- Node.js 24+
 - Firebase CLI (`npm install -g firebase-tools`)
 
 ### Lokal utvikling
@@ -65,6 +65,12 @@ Appen kjører da på:
 | Firestore | http://localhost:8081 |
 | Emulator UI | http://localhost:4000 |
 
+### Tester
+
+```bash
+npx firebase-tools emulators:exec --only firestore --project demo-lunsj "npm --prefix server test"
+```
+
 ## Deploy
 
 Appen deployes automatisk til Firebase ved push til `main` via GitHub Actions.
@@ -73,4 +79,10 @@ Manuell deploy:
 
 ```bash
 npx firebase-tools deploy --only hosting,functions:app --project god-lunsj --force
+```
+
+Firestore-regler deployes ikke av GitHub Actions. Etter endringer i `firestore.rules`:
+
+```bash
+npx firebase-tools deploy --only firestore:rules --project god-lunsj
 ```
