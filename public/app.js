@@ -6,25 +6,22 @@
     localStorage.setItem("lunsj_client_id", clientId);
   }
 
-  // Set clientId on any review form present or loaded via HTMX
+  // Set clientId on every form that needs it, including forms loaded via HTMX
   function setClientId() {
-    const el = document.getElementById("clientId");
-    if (el) el.value = clientId;
+    document.querySelectorAll('input[name="clientId"]').forEach(function (el) {
+      el.value = clientId;
+    });
   }
 
   setClientId();
   document.body.addEventListener("htmx:afterSettle", setClientId);
 
-  // Check server for existing review and swap in edit form if found
+  // Replace the empty form with the visitor's own review, if there is one
   function checkExistingReview() {
     const container = document.getElementById("review-form-container");
     if (!container) return;
-    const form = document.getElementById("review-form");
-    if (!form) return;
-    const addressKeyInput = form.querySelector('input[name="addressKey"]');
-    if (!addressKeyInput) return;
 
-    const addressKey = addressKeyInput.value;
+    const addressKey = encodeURIComponent(container.dataset.addressKey);
     htmx.ajax("GET", "/api/min-anmeldelse/" + addressKey + "?clientId=" + encodeURIComponent(clientId), {
       target: "#review-form-container",
       swap: "innerHTML",
@@ -46,10 +43,11 @@
     if (radio.name !== "paymentType" || !radio.value) return;
     var c = config[radio.value];
     if (!c) return;
-    var group = document.getElementById("price-group");
-    var label = document.getElementById("price-label-text");
-    var input = document.getElementById("price-input");
-    if (group) group.style.display = "block";
+    var group = radio.form.querySelector(".price-group");
+    if (!group) return;
+    var label = group.querySelector("label");
+    var input = group.querySelector("input");
+    group.style.display = "block";
     if (label) label.textContent = c.label;
     if (input) input.placeholder = c.placeholder;
   }

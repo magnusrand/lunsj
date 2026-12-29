@@ -1,14 +1,32 @@
+<% const previous = review.previous || []; %>
 <div class="review-card">
   <div class="review-card-header">
     <%- include('star-rating', { rating: review.rating }) %>
     <% if (review.companyName) { %>
       <span class="review-company"><%= review.companyName %></span>
     <% } %>
+    <% if (review.createdAt) { %><%- include('review-date', { review, showExact: true }) %><% } %>
   </div>
   <% if (review.comment) { %>
     <p class="review-comment"><%= review.comment %></p>
   <% } %>
-  <time class="review-time" datetime="<%= review.createdAt ? new Date(review.createdAt._seconds ? review.createdAt._seconds * 1000 : review.createdAt).toISOString() : '' %>">
-    <%= review.createdAt ? new Date(review.createdAt._seconds ? review.createdAt._seconds * 1000 : review.createdAt).toLocaleDateString('nb-NO', { day: 'numeric', month: 'long', year: 'numeric' }) : '' %>
-  </time>
+  <% if (previous.length > 0) { %>
+  <details class="review-previous">
+    <summary>
+      Tidligere: <%- include('star-rating', { rating: previous[0].rating }) %>
+      <span class="review-previous-count">Vis <%= previous.length %> tidligere anmeldelse<%= previous.length !== 1 ? 'r' : '' %></span>
+    </summary>
+    <ol class="review-previous-list">
+      <% previous.forEach(old => { %>
+      <li>
+        <div class="review-card-header">
+          <%- include('star-rating', { rating: old.rating }) %>
+          <%- include('review-date', { review: old, showExact: true }) %>
+        </div>
+        <% if (old.comment) { %><p class="review-comment"><%= old.comment %></p><% } %>
+      </li>
+      <% }) %>
+    </ol>
+  </details>
+  <% } %>
 </div>
