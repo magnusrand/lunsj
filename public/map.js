@@ -65,7 +65,14 @@
     return c.totalReviews + " anmeldelse" + (c.totalReviews !== 1 ? "r" : "");
   }
 
+  let popup = null;
+  function closePopup() {
+    if (popup) popup.remove();
+    popup = null;
+  }
+
   function openPopup(list) {
+    closePopup();
     const content = element("div", "map-popup");
     list.forEach(function (c) {
       const link = element("a", "map-popup-canteen");
@@ -80,7 +87,7 @@
       link.append(details);
       content.append(link);
     });
-    new maplibregl.Popup({ offset: 24, maxWidth: "300px" })
+    popup = new maplibregl.Popup({ offset: 24, maxWidth: "300px" })
       .setLngLat([list[0].lon, list[0].lat])
       .setDOMContent(content)
       .addTo(map);
@@ -117,6 +124,7 @@
       // Canteens in the same building never come apart, so list them
       if (splitZoom > map.getMaxZoom()) return openPopup(members);
 
+      closePopup();
       const bounds = new maplibregl.LngLatBounds();
       members.forEach(function (c) { bounds.extend([c.lon, c.lat]); });
       const camera = map.cameraForBounds(bounds, { padding: 60 });
@@ -161,6 +169,7 @@
 
   document.querySelectorAll('input[name="minRating"]').forEach(function (input) {
     input.addEventListener("change", function () {
+      closePopup(); // its canteen may be filtered out
       const min = Number(input.value);
       shown = canteens.filter(function (c) { return c.rating >= min; });
       status.textContent = shown.length + (shown.length === 1 ? " kantine" : " kantiner");
