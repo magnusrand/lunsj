@@ -9,7 +9,7 @@ En nettapp for å vurdere og oppdage kantiner på norske arbeidsplasser. Ansatte
 - **Oppdaterte meninger** — Skriv en ny anmeldelse etter 30 dager. Bare den nyeste teller i snittet, og de tidligere vises under den. Egne anmeldelser kan redigeres og slettes
 - **Stikkord** — Beskriv kantinen med ett trykk, for eksempel «God salatbar» eller «Lang kø»
 - **Byer og kart** — Sorterbare lister per by, og kart med fargede poeng, filter og «Nær meg»
-- **Deling og snarvei** — Del en kantine med forhåndsvisning, og lagre hvor du selv spiser lunsj i nettleseren
+- **Deling og snarvei** — Del en kantine med forhåndsvisning, og lagre din faste kantine i nettleseren
 - **Dine anmeldelser** — Oversikt på forsiden over det du selv har skrevet i denne nettleseren
 - **Kantineinfo** — Del detaljer om pris, betalingsmodell, serveringstype og ansattrabatt
 - **Flerkantine-støtte** — Håndterer adresser med flere kantiner (f.eks. kontorbygg)
