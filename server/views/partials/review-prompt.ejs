@@ -1,6 +1,6 @@
 <p id="review-prompt" class="review-prompt" hx-swap-oob="true">
   <% if (!addressKey) { %>
-  Du har ikke skrevet noen anmeldelse ennå. Søk opp kantinen din for å gjøre det.
+  Du har ikke skrevet noen anmeldelse ennå. Søk opp kantinen din og gi den stjerner.
   <% } else { %>
   <%= review ? 'Du anmeldte ' + (street || 'den') + ' ' + timeAgo(review.createdAt) + '.' : 'Du har ikke anmeldt den ennå.' %>
   <a href="/kantine/<%= encodeURIComponent(addressKey) %>#reviews-section"><%= review ? 'Skriv en ny' : 'Gi din anmeldelse' %></a>
