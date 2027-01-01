@@ -16,6 +16,21 @@
   setClientId();
   document.body.addEventListener("htmx:afterSettle", setClientId);
 
+  // The front page reminder depends on choices that only this browser knows
+  document.body.addEventListener("htmx:configRequest", function (e) {
+    if (!["/api/mine-anmeldelser", "/api/bekreft-anmeldelse"].includes(e.detail.path)) return;
+    const hiddenAt = readStored("lunsj_prompt_hidden_at", 0);
+    e.detail.parameters.clientId = clientId;
+    e.detail.parameters.regularCanteen = readStored("lunsj_my_canteen", {}).key || "";
+    e.detail.parameters.hidePrompt = String(Date.now() - hiddenAt < 30 * 24 * 60 * 60 * 1000);
+  });
+
+  document.body.addEventListener("click", function (e) {
+    if (!e.target.closest("[data-dismiss-prompt]")) return;
+    localStorage.setItem("lunsj_prompt_hidden_at", String(Date.now()));
+    document.getElementById("review-prompt").hidden = true;
+  });
+
   // Replace the empty form with the visitor's own review, if there is one
   function checkExistingReview() {
     const container = document.getElementById("review-form-container");
@@ -34,7 +49,6 @@
     htmx.ajax("POST", "/api/mine-anmeldelser", {
       target: "#my-reviews",
       swap: "innerHTML",
-      values: { clientId, regularCanteen: readStored("lunsj_my_canteen", {}).key || "" },
     });
   }
 })();

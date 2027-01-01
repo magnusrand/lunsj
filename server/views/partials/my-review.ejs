@@ -6,7 +6,12 @@
   </p>
 
   <% if (canRenew) { %>
-  <% if (isOutdated(review.createdAt)) { %><p class="my-review-help">Det er en stund siden du anmeldte kantinen. Stemmer det fortsatt?</p><% } %>
+  <% if (isOutdated(review)) { %>
+  <div class="review-actions review-outdated">
+    <span>Det er en stund siden du anmeldte kantinen. Har noe endret seg?</span>
+    <%- include('confirm-review-form', { addressKey, reviewId: review.id }) %>
+  </div>
+  <% } %>
   <details class="my-review-action">
     <summary>Skriv ny anmeldelse</summary>
     <p class="my-review-help">Har kantinen blitt bedre eller dårligere? Den nye anmeldelsen teller i snittet. Den forrige vises fortsatt under den nye, så andre kan se at de er skrevet av samme person.</p>

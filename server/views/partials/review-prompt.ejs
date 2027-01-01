@@ -1,8 +1,16 @@
-<p id="review-prompt" class="review-prompt" hx-swap-oob="true">
-  <% if (!addressKey) { %>
-  Du har ikke anmeldt noen kantine ennå. Hvor spiser du?
-  <% } else { %>
-  <%= review ? 'Du anmeldte ' + (street || 'den') + ' ' + timeAgo(review.createdAt) + '.' : 'Du har ikke anmeldt den ennå.' %>
-  <a href="/kantine/<%= encodeURIComponent(addressKey) %>#reviews-section"><%= review ? 'Skriv en ny' : 'Gi din anmeldelse' %></a>
+<div id="review-prompt" class="review-prompt" hx-swap-oob="true"<%= prompt ? '' : ' hidden' %>>
+  <% if (prompt) { const { addressKey, review, street } = prompt; %>
+  <p>
+    <% if (!addressKey) { %>Du har ikke anmeldt noen kantine ennå. Hvor spiser du?
+    <% } else if (!review) { %>Du har ikke anmeldt den faste kantinen din ennå.
+    <% } else { %>Du <%= review.confirmedAt ? 'bekreftet sist anmeldelsen av' : 'anmeldte' %> <%= street %> <%= timeAgo(validFrom(review)) %>. Har noe endret seg?<% } %>
+  </p>
+  <% if (addressKey) { %>
+  <div class="review-actions">
+    <% if (review) { %><%- include('confirm-review-form', { addressKey, reviewId: review.id, onFrontPage: true }) %><% } %>
+    <a class="btn btn-small btn-primary" href="/kantine/<%= encodeURIComponent(addressKey) %>#reviews-section"><%= review ? 'Skriv ny' : 'Gi din anmeldelse' %></a>
+  </div>
   <% } %>
-</p>
+  <button type="button" class="review-prompt-close" data-dismiss-prompt aria-label="Skjul påminnelsen">&times;</button>
+  <% } %>
+</div>

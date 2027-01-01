@@ -27,12 +27,14 @@ const db = require("firebase-admin").firestore();
 const KEY = "storgata-1_0182_oslo";
 let server;
 let base;
+let testNumber = 0;
 
 const post = (path, fields, headers = {}) =>
   fetch(base + path, {
     method: "POST",
     redirect: "manual",
-    headers,
+    // Each test is its own visitor, so tests do not use up each other's rate limit
+    headers: { "x-forwarded-for": `10.0.0.${testNumber}, 10.1.1.1`, ...headers },
     body: new URLSearchParams(fields),
     signal: AbortSignal.timeout(10000),
   });
@@ -57,6 +59,7 @@ after(async () => {
   await db.terminate();
 });
 beforeEach(async () => {
+  testNumber += 1;
   await db.recursiveDelete(db.collection("canteens"));
   await canteen(KEY);
 });
@@ -298,7 +301,7 @@ test("helpful counts each visitor once, never the author, and never exposes clie
   assert.equal((await getReviews())[0].data().helpfulBy.length, 1);
 });
 
-test("front page lists only the visitor's own reviews, newest first", async () => {
+test("front page lists only the visitor's own reviews", async () => {
   await canteen("annen", { street: "Annengata 2" });
   await post("/api/anmeldelse", { addressKey: KEY, clientId: "mine-id", rating: "2", comment: "Min gamle" });
   await makeOlder(200);
@@ -306,27 +309,61 @@ test("front page lists only the visitor's own reviews, newest first", async () =
   await post("/api/anmeldelse", { addressKey: KEY, clientId: "other-id", rating: "4", comment: "Andres" });
 
   const html = await (await post("/api/mine-anmeldelser", { clientId: "mine-id" })).text();
-  assert.ok(html.indexOf("Min nye") > 0 && html.indexOf("Min nye") < html.indexOf("Min gamle"));
+  // The outdated one comes first, as it needs attention
+  assert.ok(html.indexOf("Min gamle") > 0 && html.indexOf("Min gamle") < html.indexOf("Min nye"));
   assert.doesNotMatch(html, /Andres|mine-id|other-id/);
-  assert.equal(html.match(/Har den endret seg/g).length, 1);
+  assert.equal(html.match(/is-outdated/g).length, 1);
   assert.equal((await post("/api/mine-anmeldelser", {})).status, 204);
 });
 
 test("reminds only when a review is missing or outdated", async () => {
   const ask = async (clientId, regularCanteen = KEY) =>
     (await post("/api/mine-anmeldelser", { clientId, regularCanteen })).text();
-  assert.match(await ask("a"), /ikke anmeldt den ennå/);
+  assert.match(await ask("a"), /ikke anmeldt den faste kantinen din ennå/);
   assert.match(await ask("a", ""), /ikke anmeldt noen kantine ennå/);
 
   await post("/api/anmeldelse", { addressKey: KEY, clientId: "a", rating: "4" });
-  assert.doesNotMatch(await ask("a"), /review-prompt/);
-  assert.doesNotMatch(await ask("a", ""), /review-prompt/);
+  assert.doesNotMatch(await ask("a"), /data-dismiss-prompt/);
+  assert.doesNotMatch(await ask("a", ""), /data-dismiss-prompt/);
   await makeOlder(179);
-  assert.doesNotMatch(await ask("a"), /review-prompt/);
+  assert.doesNotMatch(await ask("a"), /data-dismiss-prompt/);
   await makeOlder(215);
-  assert.match(await ask("a"), /Du anmeldte den for 7 måneder siden/);
+  assert.match(await ask("a"), /Du anmeldte Storgata 1 for 7 måneder siden/);
   assert.match(await ask("a", ""), /Du anmeldte Storgata 1 for 7 måneder siden/);
-  assert.match(await (await fetch(`${base}/api/min-anmeldelse/${KEY}?clientId=a`)).text(), /Stemmer det fortsatt/);
+  assert.match(await (await fetch(`${base}/api/min-anmeldelse/${KEY}?clientId=a`)).text(), /Har noe endret seg/);
+});
+
+test("confirming an old review removes the reminder but keeps its date and the totals", async () => {
+  await post("/api/anmeldelse", { addressKey: KEY, clientId: "a", rating: "4" });
+  await makeOlder(215);
+  const before = await totals();
+  const review = (await getReviews())[0];
+  const confirm = (clientId) =>
+    post("/api/bekreft-anmeldelse", { addressKey: KEY, reviewId: review.id, clientId, onFrontPage: "true" });
+
+  assert.equal((await confirm("b")).status, 404);
+  assert.equal((await getReviews())[0].data().confirmedAt, undefined);
+
+  const html = await (await confirm("a")).text();
+  assert.doesNotMatch(html, /data-dismiss-prompt|is-outdated/);
+  assert.match(html, /bekreftet i dag/);
+  const data = (await getReviews())[0].data();
+  assert.deepEqual(data.createdAt, review.data().createdAt);
+  assert.deepEqual(await totals(), before);
+
+  await post("/api/endre-anmeldelse", { addressKey: KEY, clientId: "a", reviewId: review.id, rating: "4" });
+  assert.ok((await getReviews())[0].data().confirmedAt);
+  await review.ref.update({ confirmedAt: daysAgo(200) });
+  const again = await (await post("/api/mine-anmeldelser", { clientId: "a" })).text();
+  assert.match(again, /bekreftet sist anmeldelsen av Storgata 1 for 6 måneder siden/);
+  const hidden = await (await post("/api/mine-anmeldelser", { clientId: "a", hidePrompt: "true" })).text();
+  assert.doesNotMatch(hidden, /data-dismiss-prompt/);
+  assert.match(hidden, /is-outdated/);
+
+  await post("/api/anmeldelse", { addressKey: KEY, clientId: "a", rating: "5" });
+  const renewed = (await getReviews())[0].data();
+  assert.equal(renewed.confirmedAt, undefined);
+  assert.equal(renewed.previous[0].confirmedAt, undefined);
 });
 
 test("rate limit follows the visitor, not the changing Google edge address", async () => {

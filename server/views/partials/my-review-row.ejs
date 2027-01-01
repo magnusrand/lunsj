@@ -1,4 +1,5 @@
-<li>
+<% const outdated = isOutdated(review); %>
+<li<%- outdated ? ' class="is-outdated"' : '' %>>
   <a href="/kantine/<%= encodeURIComponent(canteen.addressKey) %>#reviews-section" class="canteen-row">
     <span class="canteen-row-text">
       <span class="canteen-row-name"><%= canteen.street %></span>
@@ -12,7 +13,13 @@
     </span>
     <span class="canteen-row-meta">
       <span>Snitt <%= formatRating(canteen.averageRating) %></span>
-      <% if (isOutdated(review.createdAt)) { %><span class="my-review-row-renew">Har den endret seg?</span><% } %>
     </span>
   </a>
+  <% if (outdated) { %>
+  <div class="review-actions">
+    <span>Har noe endret seg?</span>
+    <%- include('confirm-review-form', { addressKey: canteen.addressKey, reviewId: review.id, onFrontPage: true }) %>
+    <a class="btn btn-small btn-primary" href="/kantine/<%= encodeURIComponent(canteen.addressKey) %>#reviews-section" aria-label="Skriv ny anmeldelse av <%= canteen.street %>">Skriv ny</a>
+  </div>
+  <% } %>
 </li>

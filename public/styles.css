@@ -22,6 +22,7 @@
   --score-ok: #EDC063;
   --score-bad: #AD4B38;
   --error: #A33F2E;
+  --attention: #FBEBC4;
   --radius: 12px;
   --radius-small: 8px;
   --max-width: 1000px;
@@ -350,12 +351,71 @@ h3 {
 }
 
 .review-prompt {
-  margin-top: 0.25rem;
-  font-size: 0.9rem;
+  position: relative;
+  margin-top: 1rem;
+  padding: 0.9rem 3rem 0.9rem 1.1rem;
+  border-radius: var(--radius);
+  background: var(--attention);
+  color: var(--text);
 }
 
-.review-prompt a {
-  color: inherit;
+.review-prompt p {
+  font-weight: 500;
+}
+
+.review-prompt .review-actions {
+  margin-top: 0.6rem;
+}
+
+.review-prompt :focus-visible {
+  outline-color: var(--primary);
+}
+
+.review-prompt-close {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  width: 2.4rem;
+  height: 2.4rem;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.review-prompt-close:hover {
+  color: var(--text);
+}
+
+/* === Outdated Reviews === */
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.6rem;
+  font-size: 0.92rem;
+}
+
+.review-outdated {
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-small);
+  background: var(--attention);
+}
+
+.my-reviews-list .is-outdated {
+  background: var(--attention);
+}
+
+.my-reviews-list .is-outdated .canteen-row {
+  padding-bottom: 0.4rem;
+}
+
+.my-reviews-list .is-outdated .review-actions {
+  padding: 0 1.1rem 0.9rem;
 }
 
 /* === Hero Pitch === */
@@ -576,11 +636,6 @@ h3 {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.92rem;
-}
-
-.my-review-row-renew {
-  color: var(--primary);
-  font-weight: 500;
 }
 
 .my-reviews-more {
@@ -858,6 +913,11 @@ h3 {
 .btn-primary:hover {
   background: var(--primary-dark);
   border-color: var(--primary-dark);
+}
+
+.btn-small {
+  padding: 0.35rem 0.85rem;
+  font-size: 0.88rem;
 }
 
 .btn[aria-pressed="true"] {

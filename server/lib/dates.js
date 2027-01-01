@@ -36,8 +36,13 @@ function isOverAYearOld(value, now = new Date()) {
   return daysBetween(toDate(value), now) > 365;
 }
 
-function isOutdated(value, now = new Date()) {
-  return daysBetween(toDate(value), now) >= REVIEW_OUTDATED_AFTER_DAYS;
+/** When the visitor last stood by a review: when written, or confirmed later. */
+function validFrom(review) {
+  return review.confirmedAt || review.createdAt;
 }
 
-module.exports = { DAY_MS, toDate, timeAgo, formatDate, isOverAYearOld, isOutdated };
+function isOutdated(review, now = new Date()) {
+  return daysBetween(toDate(validFrom(review)), now) >= REVIEW_OUTDATED_AFTER_DAYS;
+}
+
+module.exports = { DAY_MS, toDate, timeAgo, formatDate, isOverAYearOld, validFrom, isOutdated };

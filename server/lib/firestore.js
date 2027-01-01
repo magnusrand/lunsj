@@ -1,6 +1,6 @@
 const { randomUUID } = require("node:crypto");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
-const { DAY_MS, toDate } = require("./dates");
+const { DAY_MS, toDate, validFrom } = require("./dates");
 
 function db() {
   return getFirestore();
@@ -327,7 +327,7 @@ async function addReview(addressKey, { clientId, ...review }) {
     const content = reviewContent(review, canteen);
     const data = { ...content, clientId, createdAt: FieldValue.serverTimestamp() };
     if (oldReview) {
-      const { clientId: _, helpfulBy, previous = [], updatedAt, ...oldVersion } = oldReview;
+      const { clientId: _, helpfulBy, confirmedAt, previous = [], updatedAt, ...oldVersion } = oldReview;
       data.previous = [{ ...oldVersion, id: randomUUID() }, ...previous].slice(0, MAX_PREVIOUS_REVIEWS);
     }
 
@@ -356,7 +356,7 @@ async function getReviewByClientId(addressKey, clientId) {
 }
 
 /**
- * A visitor's reviews of all canteens, newest first, as [{ review, canteen }].
+ * A visitor's reviews of all canteens, last written or confirmed first, as [{ review, canteen }].
  * Needs the collection group index on clientId in firestore.indexes.json.
  */
 async function getReviewsByClientId(clientId) {
@@ -364,9 +364,9 @@ async function getReviewsByClientId(clientId) {
   if (snapshot.empty) return [];
   const canteens = await db().getAll(...snapshot.docs.map((doc) => doc.ref.parent.parent));
   return snapshot.docs
-    .map((doc, i) => ({ review: doc.data(), canteen: canteens[i].data() }))
+    .map((doc, i) => ({ review: { id: doc.id, ...doc.data() }, canteen: canteens[i].data() }))
     .filter((item) => item.canteen && item.review.createdAt)
-    .sort((a, b) => toDate(b.review.createdAt) - toDate(a.review.createdAt));
+    .sort((a, b) => toDate(validFrom(b.review)) - toDate(validFrom(a.review)));
 }
 
 /**
@@ -395,8 +395,16 @@ function updateReview(addressKey, reviewId, clientId, newReview) {
     const data = { ...content, clientId, createdAt: review.createdAt, updatedAt: FieldValue.serverTimestamp() };
     if (review.previous) data.previous = review.previous;
     if (review.helpfulBy) data.helpfulBy = review.helpfulBy;
+    if (review.confirmedAt) data.confirmedAt = review.confirmedAt;
     tx.update(canteenRef, replaceInTotals(canteen, review, content));
     tx.set(reviewRef, data);
+  });
+}
+
+/** Record that the visitor still stands by a review. Its date and the totals stay the same. */
+function confirmReview(addressKey, reviewId, clientId) {
+  return changeOwnReview(addressKey, reviewId, clientId, ({ tx, reviewRef }) => {
+    tx.update(reviewRef, { confirmedAt: FieldValue.serverTimestamp() });
   });
 }
 
@@ -513,6 +521,7 @@ module.exports = {
   getReviewByClientId,
   getReviewsByClientId,
   updateReview,
+  confirmReview,
   deleteReview,
   deletePreviousReview,
   nextReviewDate,

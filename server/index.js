@@ -23,6 +23,7 @@ const {
   getReviewByClientId,
   getReviewsByClientId,
   updateReview,
+  confirmReview,
   deleteReview,
   deletePreviousReview,
   nextReviewDate,
@@ -99,6 +100,7 @@ expressApp.post("/api/sok-bedrift", searchLimiter, sharedSearchLimiter);
 expressApp.post("/api/mine-anmeldelser", searchLimiter, sharedSearchLimiter);
 expressApp.post("/api/anmeldelse", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/endre-anmeldelse", writeLimiter, sharedWriteLimiter);
+expressApp.post("/api/bekreft-anmeldelse", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/slett-anmeldelse", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/nyttig", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/velg-bedrift", selectCompanyLimiter, sharedWriteLimiter);
@@ -380,28 +382,42 @@ expressApp.get("/api/min-anmeldelse/:addressKey", asyncRoute(async (req, res) =>
 function reviewPrompt(items, regularKey) {
   const item = regularKey ? items.find((i) => i.canteen.addressKey === regularKey) : items[0];
   if (!item) return { addressKey: regularKey, review: null, street: null };
-  if (!dates.isOutdated(item.review.createdAt)) return null;
-  // The regular canteen is already named in the line above the reminder
-  return {
-    addressKey: item.canteen.addressKey,
-    review: item.review,
-    street: regularKey ? null : item.canteen.street,
-  };
+  if (!dates.isOutdated(item.review)) return null;
+  return { addressKey: item.canteen.addressKey, review: item.review, street: item.canteen.street };
 }
 
-// All of the visitor's own reviews, for the front page, and possibly a reminder.
-// POST keeps the client ID out of URLs, and so out of request logs.
+/** The visitor's own reviews, outdated ones first, and possibly a reminder in the banner. */
+async function renderMyReviews(req, res, clientId) {
+  const items = await getReviewsByClientId(clientId);
+  const prompt = req.body.hidePrompt === "true" ? null : reviewPrompt(items, documentId(req.body.regularCanteen));
+  const outdated = items.filter((item) => dates.isOutdated(item.review));
+  const current = items.filter((item) => !dates.isOutdated(item.review));
+  res.render("partials/my-reviews", { items: [...outdated, ...current], prompt });
+}
+
+// POST keeps the client ID out of URLs, and so out of request logs
 expressApp.post("/api/mine-anmeldelser", asyncRoute(async (req, res) => {
   const clientId = text(req.body.clientId, 100);
-  const regularKey = documentId(req.body.regularCanteen);
   if (!clientId) return res.status(204).send("");
   try {
-    const items = await getReviewsByClientId(clientId);
-    res.render("partials/my-reviews", { items, prompt: reviewPrompt(items, regularKey) });
+    await renderMyReviews(req, res, clientId);
   } catch (err) {
     console.error("My reviews error:", err);
     res.status(204).send("");
   }
+}));
+
+// The visitor still stands by an old review
+expressApp.post("/api/bekreft-anmeldelse", asyncRoute(async (req, res) => {
+  const addressKey = documentId(req.body.addressKey);
+  const reviewId = documentId(req.body.reviewId);
+  const clientId = text(req.body.clientId, 100);
+  if (!addressKey || !reviewId || !clientId) return res.status(400).send("");
+
+  const result = await confirmReview(addressKey, reviewId, clientId);
+  if (result.notFound) return res.status(404).send("");
+  if (req.body.onFrontPage === "true") return renderMyReviews(req, res, clientId);
+  return redirectToCanteen(req, res, addressKey);
 }));
 
 // Update existing review

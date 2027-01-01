@@ -1,0 +1,6 @@
+<form class="confirm-review" hx-post="/api/bekreft-anmeldelse"<%- locals.onFrontPage ? ' hx-target="#my-reviews"' : ' hx-swap="none"' %>>
+  <input type="hidden" name="addressKey" value="<%= addressKey %>">
+  <input type="hidden" name="reviewId" value="<%= reviewId %>">
+  <% if (locals.onFrontPage) { %><input type="hidden" name="onFrontPage" value="true"><% } %>
+  <button type="submit" class="btn btn-small">Stemmer fortsatt</button>
+</form>
