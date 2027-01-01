@@ -29,6 +29,14 @@
   }
 
   checkExistingReview();
+
+  if (document.getElementById("my-reviews")) {
+    htmx.ajax("POST", "/api/mine-anmeldelser", {
+      target: "#my-reviews",
+      swap: "innerHTML",
+      values: { clientId },
+    });
+  }
 })();
 
 // Show price input when a payment type radio button is selected

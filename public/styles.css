@@ -549,6 +549,43 @@ h3 {
   white-space: nowrap;
 }
 
+/* === My Reviews === */
+.my-reviews-list {
+  list-style: none;
+}
+
+.my-review-row-rating {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem 0.6rem;
+  margin-top: 0.3rem;
+}
+
+.my-review-row-comment {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.92rem;
+}
+
+.my-review-row-renew {
+  color: var(--primary);
+  font-weight: 500;
+}
+
+.my-reviews-more {
+  border-top: 1px solid var(--border);
+}
+
+.my-reviews-more summary {
+  padding: 0.75rem 1.1rem;
+  color: var(--primary);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
 /* === Canteen List Page === */
 .list-cities {
   margin: 1.25rem 0 2rem;
@@ -1641,6 +1678,14 @@ summary:focus-visible {
 
   .canteen-row .plate {
     grid-row: 1 / span 2;
+  }
+
+  .my-reviews-list .canteen-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .my-reviews-list .canteen-row-meta {
+    grid-column: 1;
   }
 
   .canteen-row-meta {

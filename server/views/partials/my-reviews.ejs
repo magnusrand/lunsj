@@ -1,0 +1,17 @@
+<% const shown = 3; const rest = items.slice(shown); %>
+<section class="section">
+  <h2 class="section-title">Dine anmeldelser</h2>
+  <div class="canteen-rows">
+    <ul class="my-reviews-list">
+      <% items.slice(0, shown).forEach(item => { %><%- include('my-review-row', item) %><% }) %>
+    </ul>
+    <% if (rest.length > 0) { %>
+    <details class="my-reviews-more">
+      <summary>Vis <%= rest.length %> til</summary>
+      <ul class="my-reviews-list">
+        <% rest.forEach(item => { %><%- include('my-review-row', item) %><% }) %>
+      </ul>
+    </details>
+    <% } %>
+  </div>
+</section>

@@ -298,6 +298,21 @@ test("helpful counts each visitor once, never the author, and never exposes clie
   assert.equal((await getReviews())[0].data().helpfulBy.length, 1);
 });
 
+test("front page lists only the visitor's own reviews, newest first", async () => {
+  await canteen("annen", { street: "Annengata 2" });
+  await post("/api/anmeldelse", { addressKey: KEY, clientId: "mine-id", rating: "2", comment: "Min gamle" });
+  await makeOlder(40);
+  await post("/api/anmeldelse", { addressKey: "annen", clientId: "mine-id", rating: "5", comment: "Min nye" });
+  await post("/api/anmeldelse", { addressKey: KEY, clientId: "other-id", rating: "4", comment: "Andres" });
+
+  const html = await (await post("/api/mine-anmeldelser", { clientId: "mine-id" })).text();
+  assert.ok(html.indexOf("Min nye") > 0 && html.indexOf("Min nye") < html.indexOf("Min gamle"));
+  assert.doesNotMatch(html, /Andres|mine-id|other-id/);
+  assert.equal(html.match(/Har den endret seg/g).length, 1);
+  assert.equal((await post("/api/mine-anmeldelser", { clientId: "unknown" })).status, 204);
+  assert.equal((await post("/api/mine-anmeldelser", {})).status, 204);
+});
+
 test("rate limit follows the visitor, not the changing Google edge address", async () => {
   const remaining = async (forwardedFor) =>
     Number((await sendFeedback(forwardedFor)).headers.get("ratelimit-remaining"));

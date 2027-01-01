@@ -12,6 +12,16 @@
   "fieldOverrides": [
     {
       "collectionGroup": "reviews",
+      "fieldPath": "clientId",
+      "indexes": [
+        { "queryScope": "COLLECTION", "order": "ASCENDING" },
+        { "queryScope": "COLLECTION", "order": "DESCENDING" },
+        { "queryScope": "COLLECTION", "arrayConfig": "CONTAINS" },
+        { "queryScope": "COLLECTION_GROUP", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "reviews",
       "fieldPath": "createdAt",
       "indexes": [
         { "queryScope": "COLLECTION", "order": "ASCENDING" },

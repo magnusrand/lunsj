@@ -356,6 +356,20 @@ async function getReviewByClientId(addressKey, clientId) {
 }
 
 /**
+ * A visitor's reviews of all canteens, newest first, as [{ review, canteen }].
+ * Needs the collection group index on clientId in firestore.indexes.json.
+ */
+async function getReviewsByClientId(clientId) {
+  const snapshot = await db().collectionGroup("reviews").where("clientId", "==", clientId).limit(100).get();
+  if (snapshot.empty) return [];
+  const canteens = await db().getAll(...snapshot.docs.map((doc) => doc.ref.parent.parent));
+  return snapshot.docs
+    .map((doc, i) => ({ review: doc.data(), canteen: canteens[i].data() }))
+    .filter((item) => item.canteen && item.review.createdAt)
+    .sort((a, b) => toDate(b.review.createdAt) - toDate(a.review.createdAt));
+}
+
+/**
  * Run a change on a review in a transaction, if it belongs to clientId.
  * Returns { notFound: true } otherwise.
  */
@@ -497,6 +511,7 @@ module.exports = {
   addReview,
   getReviews,
   getReviewByClientId,
+  getReviewsByClientId,
   updateReview,
   deleteReview,
   deletePreviousReview,

@@ -21,6 +21,7 @@ const {
   addReview,
   getReviews,
   getReviewByClientId,
+  getReviewsByClientId,
   updateReview,
   deleteReview,
   deletePreviousReview,
@@ -95,6 +96,7 @@ function sharedLimiter(max) {
 const sharedWriteLimiter = sharedLimiter(300);
 const sharedSearchLimiter = sharedLimiter(3000);
 expressApp.post("/api/sok-bedrift", searchLimiter, sharedSearchLimiter);
+expressApp.post("/api/mine-anmeldelser", searchLimiter, sharedSearchLimiter);
 expressApp.post("/api/anmeldelse", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/endre-anmeldelse", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/slett-anmeldelse", writeLimiter, sharedWriteLimiter);
@@ -367,6 +369,24 @@ expressApp.get("/api/min-anmeldelse/:addressKey", asyncRoute(async (req, res) =>
     });
   } catch (err) {
     console.error("Get my review error:", err);
+    res.status(204).send("");
+  }
+}));
+
+// All of the visitor's own reviews, for the front page.
+// POST keeps the client ID out of URLs, and so out of request logs.
+expressApp.post("/api/mine-anmeldelser", asyncRoute(async (req, res) => {
+  const clientId = text(req.body.clientId, 100);
+  if (!clientId) return res.status(204).send("");
+  try {
+    const items = await getReviewsByClientId(clientId);
+    if (items.length === 0) return res.status(204).send("");
+    const now = new Date();
+    res.render("partials/my-reviews", {
+      items: items.map((item) => ({ ...item, canRenew: nextReviewDate(item.review) <= now })),
+    });
+  } catch (err) {
+    console.error("My reviews error:", err);
     res.status(204).send("");
   }
 }));
