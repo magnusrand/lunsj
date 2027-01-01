@@ -133,6 +133,112 @@ test("top rated prefers rating and requires two reviews", async () => {
   assert.deepEqual((await getTopRatedCanteens(6)).map((c) => c.addressKey), ["best", "ok"]);
 });
 
+const DAY = 24 * 60 * 60 * 1000;
+const daysAgo = (days) => new Date(Date.now() - days * DAY);
+const makeOlder = async (days) => (await getReviews())[0].ref.update({ createdAt: daysAgo(days) });
+const totals = async () => {
+  const { totalReviews, averageRating, ratingDistribution, info } = await getCanteen();
+  return { totalReviews, averageRating, ratingDistribution, info };
+};
+
+test("a new review replaces the old one in the totals and keeps it as history", async () => {
+  const old = { addressKey: KEY, clientId: "a", rating: "2", comment: "Kaldt", paymentType: "per_visit", price: "80" };
+  const renewed = { addressKey: KEY, clientId: "a", rating: "5", comment: "Mye bedre", paymentType: "subscription", price: "900" };
+  await post("/api/anmeldelse", { ...old, clientId: "b", rating: "3" });
+  await post("/api/anmeldelse", renewed);
+  const expected = await totals();
+  await db.recursiveDelete(db.collection("canteens"));
+  await canteen(KEY);
+
+  await post("/api/anmeldelse", old);
+  assert.match(await (await post("/api/anmeldelse", renewed)).text(), /nylig anmeldt/);
+  await makeOlder(29);
+  await post("/api/anmeldelse", renewed);
+  assert.equal((await getCanteen()).averageRating, 2);
+
+  await makeOlder(31);
+  await Promise.all([post("/api/anmeldelse", renewed), post("/api/anmeldelse", renewed)]);
+  await post("/api/anmeldelse", { ...old, clientId: "b", rating: "3" });
+  assert.deepEqual(await totals(), expected);
+
+  const mine = (await getReviews()).find((doc) => doc.data().clientId === "a").data();
+  assert.equal(mine.previous.length, 1);
+  assert.equal(mine.previous[0].comment, "Kaldt");
+  assert.equal(mine.previous[0].clientId, undefined);
+
+  const page = await (await fetch(`${base}/kantine/${KEY}`)).text();
+  assert.match(page, /Vis 1 tidligere anmeldelse/);
+  assert.match(page, /Kaldt/);
+});
+
+test("editing keeps the date and history", async () => {
+  await post("/api/anmeldelse", { addressKey: KEY, clientId: "a", rating: "2" });
+  await makeOlder(40);
+  await post("/api/anmeldelse", { addressKey: KEY, clientId: "a", rating: "4" });
+  const [before] = await getReviews();
+  await post("/api/endre-anmeldelse", { addressKey: KEY, clientId: "a", reviewId: before.id, rating: "3", companyName: "Firma AS" });
+  const after = (await getReviews())[0].data();
+  assert.ok(after.createdAt.isEqual(before.data().createdAt));
+  assert.equal(after.previous.length, 1);
+  assert.equal(after.companyName, "Firma AS");
+  assert.equal((await getCanteen()).averageRating, 3);
+});
+
+test("only the owner can delete, and totals follow", async () => {
+  const empty = await totals();
+  await post("/api/anmeldelse", { addressKey: KEY, clientId: "a", rating: "2", comment: "Kaldt" });
+  await makeOlder(40);
+  await post("/api/anmeldelse", { addressKey: KEY, clientId: "a", rating: "4", paymentType: "per_visit", price: "80", servingType: "buffet", employeeDiscount: "true" });
+  const [doc] = await getReviews();
+  const mine = { addressKey: KEY, clientId: "a", reviewId: doc.id };
+  const previousId = doc.data().previous[0].id;
+
+  await post("/api/slett-anmeldelse", { ...mine, clientId: "b" });
+  await post("/api/slett-anmeldelse", { ...mine, clientId: "b", previousId });
+  await post("/api/slett-anmeldelse", { ...mine, previousId: "" });
+  await post("/api/slett-anmeldelse", { ...mine, previousId: "finnes-ikke" });
+  assert.equal((await getReviews())[0].data().previous.length, 1);
+
+  const before = await totals();
+  await post("/api/slett-anmeldelse", { ...mine, previousId });
+  assert.deepEqual((await getReviews())[0].data().previous, []);
+  assert.deepEqual(await totals(), before);
+
+  await post("/api/slett-anmeldelse", mine);
+  assert.equal((await getReviews()).length, 0);
+  const after = await totals();
+  assert.equal(after.totalReviews, 0);
+  assert.equal(after.averageRating, 0);
+  assert.deepEqual(after.ratingDistribution, empty.ratingDistribution);
+  assert.deepEqual(after.info.pricePerVisit.values, []);
+  assert.equal(after.info.servingType.consensus, null);
+  assert.equal((await fetch(`${base}/kantine/${KEY}`)).status, 200);
+});
+
+test("own review offers a new review only after 30 days, and never exposes clientId", async () => {
+  await post("/api/anmeldelse", { addressKey: KEY, clientId: "hemmelig-id", rating: "2" });
+  const mine = async () => (await fetch(`${base}/api/min-anmeldelse/${KEY}?clientId=hemmelig-id`)).text();
+  assert.match(await mine(), /Du kan skrive en ny anmeldelse fra/);
+  await makeOlder(400);
+  const html = await mine();
+  assert.match(html, /Skriv ny anmeldelse/);
+  assert.match(html, /Over ett år gammel/);
+  assert.doesNotMatch(html, /hemmelig-id/);
+  assert.doesNotMatch(await (await fetch(`${base}/kantine/${KEY}`)).text(), /hemmelig-id/);
+});
+
+test("review age is written in Norwegian", () => {
+  const { timeAgo, isOverAYearOld } = require("../lib/dates");
+  const now = new Date("2026-12-29T12:00:00Z");
+  const ago = (days) => timeAgo(new Date(now - days * DAY), now);
+  assert.deepEqual([0, 1, 5, 21, 90, 365, 800].map(ago), [
+    "i dag", "i går", "for 5 dager siden", "for 3 uker siden", "for 2 måneder siden", "for 1 år siden", "for 2 år siden",
+  ]);
+  // 23:30 UTC is already the next day in Norway
+  assert.equal(timeAgo(new Date("2026-12-28T23:30:00Z"), now), "i dag");
+  assert.equal(isOverAYearOld(new Date(now - 366 * DAY), now), true);
+});
+
 const sendFeedback = (forwardedFor) =>
   post("/api/tilbakemelding", { message: "" }, { "x-forwarded-for": forwardedFor });
 

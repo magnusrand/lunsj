@@ -10,6 +10,7 @@ admin.initializeApp();
 const { searchCompanies, getCompany } = require("./lib/brreg");
 const { normalizeAddress } = require("./lib/address");
 const { geocodeAddress } = require("./lib/kartverket");
+const dates = require("./lib/dates");
 const { text, documentId, parseReview } = require("./lib/validation");
 const {
   getCanteen,
@@ -19,6 +20,9 @@ const {
   getReviews,
   getReviewByClientId,
   updateReview,
+  deleteReview,
+  deletePreviousReview,
+  nextReviewDate,
   getTopCanteens,
   getTopRatedCanteens,
   getRecentReviews,
@@ -91,11 +95,18 @@ const sharedSearchLimiter = sharedLimiter(3000);
 expressApp.post("/api/sok-bedrift", searchLimiter, sharedSearchLimiter);
 expressApp.post("/api/anmeldelse", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/endre-anmeldelse", writeLimiter, sharedWriteLimiter);
+expressApp.post("/api/slett-anmeldelse", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/velg-bedrift", selectCompanyLimiter, sharedWriteLimiter);
 expressApp.post("/api/legg-til-kantine", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/tilbakemelding", writeLimiter, sharedWriteLimiter);
 
 expressApp.set("view engine", "ejs");
+Object.assign(expressApp.locals, dates);
+// Browsers cache static files for an hour. A new address per deploy keeps an old
+// script or stylesheet from being used with new HTML.
+expressApp.locals.assetVersion = encodeURIComponent(
+  (!process.env.FUNCTIONS_EMULATOR && process.env.K_REVISION) || Date.now()
+);
 expressApp.set("views", path.join(__dirname, "views"));
 expressApp.use(express.urlencoded({ extended: true }));
 expressApp.use(express.json());
@@ -261,7 +272,7 @@ expressApp.post("/api/velg-bedrift", asyncRoute(async (req, res) => {
   }
 }));
 
-// Submit review
+// Submit a review, or a new version if the visitor already has an old one
 expressApp.post("/api/anmeldelse", asyncRoute(async (req, res) => {
   const addressKey = documentId(req.body.addressKey);
   const clientId = text(req.body.clientId, 100);
@@ -281,13 +292,12 @@ expressApp.post("/api/anmeldelse", asyncRoute(async (req, res) => {
   try {
     const result = await addReview(addressKey, {
       ...review,
-      companyName: text(req.body.companyName),
       clientId,
     });
 
-    if (result.duplicate) {
+    if (result.tooSoon) {
       return res.send(
-        '<p class="notice-text">Du har allerede anmeldt denne kantinen.</p>'
+        '<p class="notice-text">Du har nylig anmeldt denne kantinen. Last siden på nytt for å redigere anmeldelsen.</p>'
       );
     }
 
@@ -298,7 +308,7 @@ expressApp.post("/api/anmeldelse", asyncRoute(async (req, res) => {
   }
 }));
 
-// Get user's existing review (for edit mode)
+// The visitor's own review, with forms to renew, edit and delete it
 expressApp.get("/api/min-anmeldelse/:addressKey", asyncRoute(async (req, res) => {
   const addressKey = documentId(req.params.addressKey);
   const clientId = text(req.query.clientId, 100);
@@ -311,10 +321,13 @@ expressApp.get("/api/min-anmeldelse/:addressKey", asyncRoute(async (req, res) =>
     const canteen = await getCanteen(addressKey);
     if (!canteen) return res.status(204).send("");
 
-    res.render("partials/review-form", {
+    const nextDate = nextReviewDate(review);
+    res.render("partials/my-review", {
       addressKey,
       companies: canteen.companies || [],
       review,
+      nextDate,
+      canRenew: nextDate <= new Date(),
     });
   } catch (err) {
     console.error("Get my review error:", err);
@@ -352,6 +365,33 @@ expressApp.post("/api/endre-anmeldelse", asyncRoute(async (req, res) => {
   } catch (err) {
     console.error("Update review error:", err);
     res.send('<p class="error-text">Kunne ikke oppdatere anmeldelsen. Prøv igjen.</p>');
+  }
+}));
+
+// Permanently delete own review, or only one earlier version of it
+expressApp.post("/api/slett-anmeldelse", asyncRoute(async (req, res) => {
+  const addressKey = documentId(req.body.addressKey);
+  const reviewId = documentId(req.body.reviewId);
+  const clientId = text(req.body.clientId, 100);
+  const previousId = text(req.body.previousId, 100);
+  // A malformed previousId must not fall through to deleting everything
+  const deleteAll = req.body.previousId === undefined;
+
+  if (!addressKey || !reviewId || !clientId || (!deleteAll && !previousId)) {
+    return res.send('<p class="error-text">Kunne ikke finne anmeldelsen din.</p>');
+  }
+
+  try {
+    const result = deleteAll
+      ? await deleteReview(addressKey, reviewId, clientId)
+      : await deletePreviousReview(addressKey, reviewId, clientId, previousId);
+    if (result.notFound) {
+      return res.send('<p class="error-text">Kunne ikke finne anmeldelsen din.</p>');
+    }
+    return redirectToCanteen(req, res, addressKey);
+  } catch (err) {
+    console.error("Delete review error:", err);
+    res.send('<p class="error-text">Kunne ikke slette anmeldelsen. Prøv igjen.</p>');
   }
 }));
 

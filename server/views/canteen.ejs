@@ -25,6 +25,9 @@
       <span class="rating-number"><%= canteen.averageRating ? canteen.averageRating.toFixed(1) : '—' %></span>
       <%- include('partials/star-rating', { rating: canteen.averageRating || 0 }) %>
       <span class="rating-count"><%= canteen.totalReviews %> anmeldelse<%= canteen.totalReviews !== 1 ? 'r' : '' %></span>
+      <% if (reviews.length > 0 && reviews[0].createdAt) { %>
+      <span class="rating-latest">Siste: <%= timeAgo(reviews[0].createdAt) %></span>
+      <% } %>
     </div>
 
     <% if (canteen.ratingDistribution) { %>
@@ -65,8 +68,8 @@
   <section class="canteen-reviews" id="reviews-section" aria-live="polite">
     <h2>Anmeldelser</h2>
 
-    <div id="review-form-container">
-      <%- include('partials/review-form', { addressKey: canteen.addressKey, companies: canteen.companies || [] }) %>
+    <div id="review-form-container" data-address-key="<%= canteen.addressKey %>">
+      <%- include('partials/review-form', { addressKey: canteen.addressKey, companies: canteen.companies || [], review: null, formId: 'new' }) %>
     </div>
 
     <div id="reviews-list">

@@ -1,0 +1,8 @@
+<form class="delete-review-form" hx-post="/api/slett-anmeldelse" hx-target="find .form-response" hx-swap="innerHTML">
+  <input type="hidden" name="addressKey" value="<%= addressKey %>">
+  <input type="hidden" name="reviewId" value="<%= reviewId %>">
+  <input type="hidden" name="clientId" value="">
+  <% if (previousId) { %><input type="hidden" name="previousId" value="<%= previousId %>"><% } %>
+  <button type="submit" class="btn btn-danger"<% if (description) { %> aria-label="<%= description %>"<% } %>><%= label %></button>
+  <div class="form-response" aria-live="polite"></div>
+</form>

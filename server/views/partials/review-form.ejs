@@ -1,27 +1,23 @@
-<% var isEdit = (typeof review !== 'undefined' && review); %>
-<% if (isEdit) { %>
-  <p class="review-edit-notice">Takk for anmeldelsen! Du kan endre anmeldelsen din under.</p>
-<% } %>
+<% var isEdit = Boolean(review); %>
 <form
   class="review-form"
   hx-post="<%= isEdit ? '/api/endre-anmeldelse' : '/api/anmeldelse' %>"
-  hx-target="#reviews-section"
+  hx-target="find .form-response"
   hx-swap="innerHTML"
-  id="review-form"
 >
   <input type="hidden" name="addressKey" value="<%= addressKey %>">
-  <input type="hidden" name="clientId" id="clientId" value="">
+  <input type="hidden" name="clientId" value="">
   <% if (isEdit) { %>
     <input type="hidden" name="reviewId" value="<%= review.id %>">
   <% } %>
 
-  <h3><%= isEdit ? 'Endre din anmeldelse' : 'Gi din anmeldelse' %></h3>
+  <h3><%= isEdit ? 'Rediger anmeldelsen' : 'Gi din anmeldelse' %></h3>
 
-  <%- include('star-input') %>
+  <%- include('star-input', { review, formId }) %>
 
   <% if (companies.length > 1) { %>
-    <label for="company-select" class="sr-only">Velg bedrift</label>
-    <select name="companyName" id="company-select" class="form-select">
+    <label for="company-select-<%= formId %>" class="sr-only">Velg bedrift</label>
+    <select name="companyName" id="company-select-<%= formId %>" class="form-select">
       <option value="">Velg bedrift (valgfritt)</option>
       <% companies.forEach(c => { %>
         <option value="<%= c.name %>"<%= (isEdit && review.companyName === c.name) ? ' selected' : '' %>><%= c.name %></option>
@@ -70,9 +66,9 @@
           pricePlaceholder = 'f.eks. 85';
         }
       %>
-      <div id="price-group" style="<%= showPrice ? '' : 'display: none;' %>">
-        <label class="form-label" id="price-label-text" for="price-input"><%= priceLabelText %></label>
-        <input type="number" name="price" id="price-input" min="0" max="9999" placeholder="<%= pricePlaceholder %>" class="form-input" inputmode="numeric" value="<%= (isEdit && review.price != null) ? review.price : '' %>">
+      <div class="price-group" style="<%= showPrice ? '' : 'display: none;' %>">
+        <label class="form-label" for="price-input-<%= formId %>"><%= priceLabelText %></label>
+        <input type="number" name="price" id="price-input-<%= formId %>" min="0" max="9999" placeholder="<%= pricePlaceholder %>" class="form-input" inputmode="numeric" value="<%= (isEdit && review.price != null) ? review.price : '' %>">
       </div>
 
       <fieldset class="form-fieldset">
@@ -111,4 +107,5 @@
   </details>
 
   <button type="submit" class="btn btn-primary"><%= isEdit ? 'Oppdater anmeldelse' : 'Send anmeldelse' %></button>
+  <div class="form-response" aria-live="polite"></div>
 </form>

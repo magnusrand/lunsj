@@ -22,9 +22,9 @@
     </div>
   </footer>
 
-  <script src="/app.js"></script>
+  <script src="/app.js?v=<%= assetVersion %>"></script>
   <% if (typeof needsMap !== 'undefined' && needsMap) { %>
-  <script src="/map.js"></script>
+  <script src="/map.js?v=<%= assetVersion %>"></script>
   <% } %>
 </body>
 </html>

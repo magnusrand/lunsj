@@ -1,0 +1,41 @@
+<div class="my-review">
+  <h3>Din anmeldelse</h3>
+  <p class="my-review-status">
+    <%- include('star-rating', { rating: review.rating }) %>
+    <%- include('review-date', { review, showExact: true }) %>
+  </p>
+
+  <% if (canRenew) { %>
+  <details class="my-review-action">
+    <summary>Skriv ny anmeldelse</summary>
+    <p class="my-review-help">Har kantinen blitt bedre eller dårligere? Den nye anmeldelsen teller i snittet. Den forrige vises fortsatt under den nye, så andre kan se at de er skrevet av samme person.</p>
+    <%- include('review-form', { addressKey, companies, review: null, formId: 'new' }) %>
+  </details>
+  <% } else { %>
+  <p class="my-review-help">Du kan skrive en ny anmeldelse fra <%= formatDate(nextDate) %>. Fram til da kan du redigere denne.</p>
+  <% } %>
+
+  <details class="my-review-action">
+    <summary>Rediger</summary>
+    <%- include('review-form', { addressKey, companies, review, formId: 'edit' }) %>
+  </details>
+
+  <details class="my-review-action">
+    <summary>Slett</summary>
+    <% const previous = review.previous || []; %>
+    <% if (previous.length > 0) { %>
+    <p class="my-review-help">Slett én tidligere anmeldelse:</p>
+    <ul class="my-review-previous">
+      <% previous.forEach(old => { %>
+      <li>
+        <%- include('star-rating', { rating: old.rating }) %>
+        <span><%= formatDate(old.createdAt) %></span>
+        <%- include('delete-review-form', { addressKey, reviewId: review.id, previousId: old.id, label: 'Slett', description: 'Slett anmeldelsen fra ' + formatDate(old.createdAt) }) %>
+      </li>
+      <% }) %>
+    </ul>
+    <% } %>
+    <p class="my-review-help"><%= previous.length > 0 ? 'Eller slett alle anmeldelsene dine av denne kantinen.' : 'Anmeldelsen fjernes fra siden og snittet.' %> Dette kan ikke angres.</p>
+    <%- include('delete-review-form', { addressKey, reviewId: review.id, previousId: null, label: previous.length > 0 ? 'Slett alle' : 'Slett anmeldelsen', description: null }) %>
+  </details>
+</div>

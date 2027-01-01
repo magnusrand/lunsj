@@ -4,12 +4,13 @@
   <div class="recent-reviews-list">
     <% reviews.forEach(review => { %>
       <div class="recent-review-card">
-        <a href="/kantine/<%= review.addressKey %>" class="recent-review-link" aria-label="<%= review.rating %> av 5 stjerner<%= review.companyName ? ', ' + review.companyName : '' %> — <%= review.street %>, <%= review.city %>">
+        <a href="/kantine/<%= review.addressKey %>" class="recent-review-link" aria-label="<%= review.rating %> av 5 stjerner<%= review.companyName ? ', ' + review.companyName : '' %><%= review.createdAt ? ', ' + timeAgo(review.createdAt) : '' %> — <%= review.street %>, <%= review.city %>">
           <div class="review-card-header">
             <%- include('star-rating', { rating: review.rating }) %>
             <% if (review.companyName) { %>
               <span class="review-company"><%= review.companyName %></span>
             <% } %>
+            <% if (review.createdAt) { %><%- include('review-date', { review, showExact: false }) %><% } %>
           </div>
           <% if (review.comment) { %>
             <p class="review-comment"><%= review.comment %></p>

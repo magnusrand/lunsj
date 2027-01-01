@@ -36,6 +36,7 @@ function parseReview(body) {
   return {
     rating: integer(body.rating, 1, 5),
     comment: text(body.comment, 500),
+    companyName: text(body.companyName),
     paymentType: oneOf(body.paymentType, ["subscription", "per_visit"]),
     price: integer(body.price, 1, 9999),
     servingType: oneOf(body.servingType, ["buffet", "specific_dish", "by_weight"]),

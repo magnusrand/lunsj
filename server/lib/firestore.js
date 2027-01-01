@@ -1,5 +1,6 @@
-const admin = require("firebase-admin");
+const { randomUUID } = require("node:crypto");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
+const { DAY_MS, toDate } = require("./dates");
 
 function db() {
   return getFirestore();
@@ -215,91 +216,116 @@ async function createManualCanteen(addressKey, { street, postalCode, city, compa
   });
 }
 
+/** Days before a visitor can write a new review instead of editing the last one. */
+const NEW_REVIEW_AFTER_DAYS = 30;
+const MAX_PREVIOUS_REVIEWS = 50;
+
+/** The date from which the owner of a review can write a new one. */
+function nextReviewDate(review) {
+  return new Date(toDate(review.createdAt).getTime() + NEW_REVIEW_AFTER_DAYS * DAY_MS);
+}
+
+function withVote(field, removed, added) {
+  const votes = { ...((field && field.votes) || {}) };
+  if (removed != null) votes[removed] = Math.max((votes[removed] || 0) - 1, 0);
+  if (added != null) votes[added] = (votes[added] || 0) + 1;
+  return { consensus: getConsensus(votes), votes };
+}
+
 /**
- * Add a review to a canteen's subcollection.
- * Uses a transaction to update the canteen's aggregate fields.
- * Returns { duplicate: true } if the clientId already submitted a review.
- * The check runs inside the transaction so simultaneous submits cannot both pass.
+ * Calculate the canteen's totals when oldReview is replaced by newReview.
+ * Pass null as oldReview when adding, and null as newReview when deleting.
  */
-async function addReview(addressKey, { rating, comment, companyName, clientId, paymentType, price, servingType, employeeDiscount }) {
+function replaceInTotals(canteen, oldReview, newReview) {
+  const before = oldReview || {};
+  const after = newReview || {};
+
+  const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, ...canteen.ratingDistribution };
+  if (oldReview) distribution[before.rating] = Math.max(distribution[before.rating] - 1, 0);
+  if (newReview) distribution[after.rating] += 1;
+
+  let sum = 0;
+  let count = 0;
+  for (let i = 1; i <= 5; i++) {
+    sum += i * distribution[i];
+    count += distribution[i];
+  }
+
+  const info = { ...canteen.info };
+  for (const field of ["paymentType", "servingType", "employeeDiscount"]) {
+    if (before[field] == null && after[field] == null) continue;
+    info[field] = withVote(info[field], before[field], after[field]);
+  }
+
+  const priceField = (review) =>
+    review.price != null && review.paymentType
+      ? review.paymentType === "subscription" ? "priceSubscription" : "pricePerVisit"
+      : null;
+  const setPrices = (field, change) => {
+    const values = [...((info[field] && info[field].values) || [])];
+    change(values);
+    info[field] = { median: getMedian(values), values };
+  };
+  if (priceField(before)) {
+    setPrices(priceField(before), (values) => {
+      const index = values.indexOf(before.price);
+      if (index !== -1) values.splice(index, 1);
+    });
+  }
+  if (priceField(after)) setPrices(priceField(after), (values) => values.push(after.price));
+
+  return {
+    totalReviews: Math.max((canteen.totalReviews || 0) + (newReview ? 1 : 0) - (oldReview ? 1 : 0), 0),
+    averageRating: count > 0 ? Math.round((sum / count) * 10) / 10 : 0,
+    ratingDistribution: distribution,
+    info,
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+/** The review fields a visitor fills in, without empty values. */
+function reviewContent(review, canteen) {
+  const knownCompany = (canteen.companies || []).some((c) => c.name === review.companyName);
+  const content = {
+    rating: review.rating,
+    comment: review.comment,
+    companyName: knownCompany ? review.companyName : "",
+  };
+  for (const field of ["paymentType", "price", "servingType", "employeeDiscount"]) {
+    if (review[field] != null) content[field] = review[field];
+  }
+  return content;
+}
+
+/**
+ * Add a review, or replace the visitor's earlier review with a new one.
+ * Each visitor has one review document per canteen. Only its newest version
+ * counts in the totals; earlier versions are kept in its `previous` list.
+ * Returns { tooSoon: true } if the visitor's last review is too recent.
+ */
+async function addReview(addressKey, { clientId, ...review }) {
   const canteenRef = db().collection("canteens").doc(addressKey);
   const reviewsRef = canteenRef.collection("reviews");
 
   return db().runTransaction(async (tx) => {
     const canteenDoc = await tx.get(canteenRef);
-    if (!canteenDoc.exists) {
-      throw new Error("Canteen not found");
-    }
+    if (!canteenDoc.exists) throw new Error("Canteen not found");
     const existing = await tx.get(reviewsRef.where("clientId", "==", clientId).limit(1));
-    if (!existing.empty) return { duplicate: true };
+    const oldDoc = existing.empty ? null : existing.docs[0];
+    const oldReview = oldDoc && oldDoc.data();
+    if (oldReview && nextReviewDate(oldReview) > new Date()) return { tooSoon: true };
 
-    const data = canteenDoc.data();
-    const knownCompany = (data.companies || []).some((c) => c.name === companyName);
-    const newTotal = (data.totalReviews || 0) + 1;
-    const dist = data.ratingDistribution || { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-    dist[rating] = (dist[rating] || 0) + 1;
-
-    // Calculate new average from distribution
-    let sum = 0;
-    let count = 0;
-    for (let i = 1; i <= 5; i++) {
-      sum += i * (dist[i] || 0);
-      count += dist[i] || 0;
-    }
-    const newAverage = count > 0 ? Math.round((sum / count) * 10) / 10 : 0;
-
-    // Update canteen info consensus
-    const info = data.info || {};
-
-    if (paymentType) {
-      const ptVotes = (info.paymentType && info.paymentType.votes) || {};
-      ptVotes[paymentType] = (ptVotes[paymentType] || 0) + 1;
-      info.paymentType = { consensus: getConsensus(ptVotes), votes: ptVotes };
+    const canteen = canteenDoc.data();
+    const content = reviewContent(review, canteen);
+    const data = { ...content, clientId, createdAt: FieldValue.serverTimestamp() };
+    if (oldReview) {
+      const { clientId: _, previous = [], updatedAt, ...oldVersion } = oldReview;
+      data.previous = [{ ...oldVersion, id: randomUUID() }, ...previous].slice(0, MAX_PREVIOUS_REVIEWS);
     }
 
-    if (price != null && paymentType) {
-      const bucket = paymentType === 'subscription' ? 'priceSubscription' : 'pricePerVisit';
-      const values = (info[bucket] && info[bucket].values) || [];
-      values.push(price);
-      info[bucket] = { median: getMedian(values), values };
-    }
-
-    if (servingType) {
-      const stVotes = (info.servingType && info.servingType.votes) || {};
-      stVotes[servingType] = (stVotes[servingType] || 0) + 1;
-      info.servingType = { consensus: getConsensus(stVotes), votes: stVotes };
-    }
-
-    if (employeeDiscount != null) {
-      const edKey = String(employeeDiscount);
-      const edVotes = (info.employeeDiscount && info.employeeDiscount.votes) || {};
-      edVotes[edKey] = (edVotes[edKey] || 0) + 1;
-      info.employeeDiscount = { consensus: getConsensus(edVotes), votes: edVotes };
-    }
-
-    tx.update(canteenRef, {
-      totalReviews: newTotal,
-      averageRating: newAverage,
-      ratingDistribution: dist,
-      info,
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-
-    const reviewData = {
-      rating,
-      comment,
-      companyName: knownCompany ? companyName : "",
-      clientId,
-      createdAt: FieldValue.serverTimestamp(),
-    };
-    if (paymentType) reviewData.paymentType = paymentType;
-    if (price != null) reviewData.price = price;
-    if (servingType) reviewData.servingType = servingType;
-    if (employeeDiscount != null) reviewData.employeeDiscount = employeeDiscount;
-
-    const newReviewRef = reviewsRef.doc();
-    tx.set(newReviewRef, reviewData);
-    return { duplicate: false };
+    tx.update(canteenRef, replaceInTotals(canteen, oldReview, content));
+    tx.set(oldDoc ? oldDoc.ref : reviewsRef.doc(), data);
+    return { tooSoon: false };
   });
 }
 
@@ -322,122 +348,47 @@ async function getReviewByClientId(addressKey, clientId) {
 }
 
 /**
- * Update an existing review and adjust canteen aggregates in a transaction.
- * Returns { notFound: true } unless the review belongs to clientId.
+ * Run a change on a review in a transaction, if it belongs to clientId.
+ * Returns { notFound: true } otherwise.
  */
-async function updateReview(addressKey, reviewId, clientId, newData) {
+async function changeOwnReview(addressKey, reviewId, clientId, change) {
   const canteenRef = db().collection("canteens").doc(addressKey);
   const reviewRef = canteenRef.collection("reviews").doc(reviewId);
 
   return db().runTransaction(async (tx) => {
     const canteenDoc = await tx.get(canteenRef);
-    if (!canteenDoc.exists) return { notFound: true };
     const reviewDoc = await tx.get(reviewRef);
-    if (!reviewDoc.exists || reviewDoc.data().clientId !== clientId) {
+    if (!canteenDoc.exists || !reviewDoc.exists || reviewDoc.data().clientId !== clientId) {
       return { notFound: true };
     }
-    const oldData = reviewDoc.data();
-
-    const canteen = canteenDoc.data();
-    const dist = canteen.ratingDistribution || { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-
-    // Adjust rating distribution
-    if (oldData.rating !== newData.rating) {
-      dist[oldData.rating] = Math.max((dist[oldData.rating] || 0) - 1, 0);
-      dist[newData.rating] = (dist[newData.rating] || 0) + 1;
-
-      let sum = 0;
-      let count = 0;
-      for (let i = 1; i <= 5; i++) {
-        sum += i * (dist[i] || 0);
-        count += dist[i] || 0;
-      }
-      canteen.averageRating = count > 0 ? Math.round((sum / count) * 10) / 10 : 0;
-    }
-
-    // Adjust info consensus
-    const info = canteen.info || {};
-
-    // paymentType votes
-    if (oldData.paymentType !== newData.paymentType) {
-      const ptVotes = (info.paymentType && info.paymentType.votes) || {};
-      if (oldData.paymentType) {
-        ptVotes[oldData.paymentType] = Math.max((ptVotes[oldData.paymentType] || 0) - 1, 0);
-      }
-      if (newData.paymentType) {
-        ptVotes[newData.paymentType] = (ptVotes[newData.paymentType] || 0) + 1;
-      }
-      info.paymentType = { consensus: getConsensus(ptVotes), votes: ptVotes };
-    }
-
-    // price values
-    const oldBucket = oldData.paymentType === "subscription" ? "priceSubscription" : "pricePerVisit";
-    const newBucket = newData.paymentType === "subscription" ? "priceSubscription" : "pricePerVisit";
-    if (oldData.price != null || newData.price != null) {
-      // Remove old price from old bucket
-      if (oldData.price != null && oldData.paymentType) {
-        const vals = (info[oldBucket] && info[oldBucket].values) || [];
-        const idx = vals.indexOf(oldData.price);
-        if (idx !== -1) vals.splice(idx, 1);
-        info[oldBucket] = { median: getMedian(vals), values: vals };
-      }
-      // Add new price to new bucket
-      if (newData.price != null && newData.paymentType) {
-        const vals = (info[newBucket] && info[newBucket].values) || [];
-        vals.push(newData.price);
-        info[newBucket] = { median: getMedian(vals), values: vals };
-      }
-    }
-
-    // servingType votes
-    if (oldData.servingType !== newData.servingType) {
-      const stVotes = (info.servingType && info.servingType.votes) || {};
-      if (oldData.servingType) {
-        stVotes[oldData.servingType] = Math.max((stVotes[oldData.servingType] || 0) - 1, 0);
-      }
-      if (newData.servingType) {
-        stVotes[newData.servingType] = (stVotes[newData.servingType] || 0) + 1;
-      }
-      info.servingType = { consensus: getConsensus(stVotes), votes: stVotes };
-    }
-
-    // employeeDiscount votes
-    const oldEd = oldData.employeeDiscount != null ? String(oldData.employeeDiscount) : null;
-    const newEd = newData.employeeDiscount != null ? String(newData.employeeDiscount) : null;
-    if (oldEd !== newEd) {
-      const edVotes = (info.employeeDiscount && info.employeeDiscount.votes) || {};
-      if (oldEd != null) {
-        edVotes[oldEd] = Math.max((edVotes[oldEd] || 0) - 1, 0);
-      }
-      if (newEd != null) {
-        edVotes[newEd] = (edVotes[newEd] || 0) + 1;
-      }
-      info.employeeDiscount = { consensus: getConsensus(edVotes), votes: edVotes };
-    }
-
-    tx.update(canteenRef, {
-      averageRating: canteen.averageRating,
-      ratingDistribution: dist,
-      info,
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-
-    const reviewUpdate = {
-      rating: newData.rating,
-      comment: newData.comment,
-      updatedAt: FieldValue.serverTimestamp(),
-    };
-    if (newData.paymentType) reviewUpdate.paymentType = newData.paymentType;
-    else reviewUpdate.paymentType = FieldValue.delete();
-    if (newData.price != null) reviewUpdate.price = newData.price;
-    else reviewUpdate.price = FieldValue.delete();
-    if (newData.servingType) reviewUpdate.servingType = newData.servingType;
-    else reviewUpdate.servingType = FieldValue.delete();
-    if (newData.employeeDiscount != null) reviewUpdate.employeeDiscount = newData.employeeDiscount;
-    else reviewUpdate.employeeDiscount = FieldValue.delete();
-
-    tx.update(reviewRef, reviewUpdate);
+    change({ tx, canteenRef, reviewRef, canteen: canteenDoc.data(), review: reviewDoc.data() });
     return { notFound: false };
+  });
+}
+
+/** Correct the newest version of a review. Keeps its date and earlier versions. */
+function updateReview(addressKey, reviewId, clientId, newReview) {
+  return changeOwnReview(addressKey, reviewId, clientId, ({ tx, canteenRef, reviewRef, canteen, review }) => {
+    const content = reviewContent(newReview, canteen);
+    const data = { ...content, clientId, createdAt: review.createdAt, updatedAt: FieldValue.serverTimestamp() };
+    if (review.previous) data.previous = review.previous;
+    tx.update(canteenRef, replaceInTotals(canteen, review, content));
+    tx.set(reviewRef, data);
+  });
+}
+
+/** Permanently delete a visitor's review of a canteen, including earlier versions. */
+function deleteReview(addressKey, reviewId, clientId) {
+  return changeOwnReview(addressKey, reviewId, clientId, ({ tx, canteenRef, reviewRef, canteen, review }) => {
+    tx.update(canteenRef, replaceInTotals(canteen, review, null));
+    tx.delete(reviewRef);
+  });
+}
+
+/** Permanently delete one earlier version. Totals only count the newest, so they stay the same. */
+function deletePreviousReview(addressKey, reviewId, clientId, previousId) {
+  return changeOwnReview(addressKey, reviewId, clientId, ({ tx, reviewRef, review }) => {
+    tx.update(reviewRef, { previous: (review.previous || []).filter((p) => p.id !== previousId) });
   });
 }
 
@@ -573,6 +524,9 @@ module.exports = {
   getReviews,
   getReviewByClientId,
   updateReview,
+  deleteReview,
+  deletePreviousReview,
+  nextReviewDate,
   getTopCanteens,
   getTopRatedCanteens,
   getRecentReviews,

@@ -6,6 +6,7 @@ En nettapp for å vurdere og oppdage kantiner på norske arbeidsplasser. Ansatte
 
 - **Bedriftssøk** — Søk opp arbeidsplassen din via Brreg (filtrerer på bedrifter med 5+ ansatte)
 - **Vurderinger** — Gi kantinen 1–5 stjerner og legg igjen en kommentar
+- **Oppdaterte meninger** — Skriv en ny anmeldelse etter 30 dager. Bare den nyeste teller i snittet, og de tidligere vises under den. Egne anmeldelser kan redigeres og slettes
 - **Kantineinfo** — Del detaljer om pris, betalingsmodell, serveringstype og ansattrabatt
 - **Flerkantine-støtte** — Håndterer adresser med flere kantiner (f.eks. kontorbygg)
 - **Topplister og siste vurderinger** — Se de best vurderte kantinene og nylige anmeldelser

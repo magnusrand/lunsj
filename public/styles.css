@@ -449,7 +449,15 @@ h3 {
 }
 
 .star-input input {
-  display: none;
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.star-input input:focus-visible + label {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .star-input label {
@@ -680,8 +688,9 @@ h3 {
 
 .review-card-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.25rem 0.75rem;
   margin-bottom: 0.5rem;
 }
 
@@ -696,9 +705,112 @@ h3 {
   margin-bottom: 0.5rem;
 }
 
-.review-time {
-  font-size: 0.78rem;
-  color: var(--text-light);
+.review-date {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.review-old {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+  white-space: nowrap;
+}
+
+.rating-latest {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.review-previous summary,
+.my-review-action > summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.review-previous-count {
+  color: var(--primary);
+  margin-left: 0.5rem;
+}
+
+.review-previous-list {
+  list-style: none;
+  margin-top: 0.75rem;
+  padding-left: 1rem;
+  border-left: 2px solid var(--border);
+}
+
+.review-previous-list li + li {
+  margin-top: 1rem;
+}
+
+.my-review {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.5rem;
+  margin-bottom: 2rem;
+}
+
+.my-review-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.my-review-help {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0.5rem 0;
+}
+
+.my-review-action {
+  border-top: 1px solid var(--border);
+  padding: 0.75rem 0;
+}
+
+.my-review-action > summary {
+  color: var(--primary);
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+.my-review-action .review-form {
+  border: none;
+  padding: 1rem 0 0;
+  margin-bottom: 0;
+}
+
+.my-review-previous {
+  list-style: none;
+}
+
+.my-review-previous li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  padding: 0.25rem 0;
+}
+
+.my-review-previous .btn {
+  padding: 0.25rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+.btn-danger {
+  color: #b54848;
+  border-color: #b54848;
+}
+
+.form-response:not(:empty) {
+  margin-top: 0.75rem;
 }
 
 /* === Recent Reviews === */
@@ -753,16 +865,6 @@ h3 {
   background: rgba(91, 117, 83, 0.08);
   border-radius: var(--radius);
   margin-bottom: 1rem;
-}
-
-.review-edit-notice {
-  color: var(--primary);
-  font-size: 0.9rem;
-  padding: 0.75rem 1rem;
-  background: rgba(91, 117, 83, 0.08);
-  border-radius: var(--radius);
-  margin-bottom: 1rem;
-  border: 1px solid rgba(91, 117, 83, 0.15);
 }
 
 .empty-text {
