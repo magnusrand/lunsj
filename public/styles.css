@@ -1191,6 +1191,36 @@ h3 {
   border-color: var(--primary-light);
 }
 
+/* === Expandable Sections === */
+/* Browsers without interpolate-size fade the content in without animating its height. */
+:root {
+  interpolate-size: allow-keywords;
+}
+
+details::details-content {
+  height: 0;
+  opacity: 0;
+  overflow: clip;
+  overflow-clip-margin: 6px; /* room for focus outlines */
+  transition: height 0.25s ease, opacity 0.25s ease, content-visibility 0.25s allow-discrete;
+}
+
+details[open]::details-content {
+  height: auto;
+  opacity: 1;
+}
+
+.feedback-popover[open] {
+  transition: opacity 0.25s ease, translate 0.25s ease;
+}
+
+@starting-style {
+  .feedback-popover[open] {
+    opacity: 0;
+    translate: 0 -0.5rem;
+  }
+}
+
 /* === Canteen Chooser === */
 .canteen-chooser {
   background: var(--bg-card);
@@ -1636,5 +1666,9 @@ summary:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+  }
+
+  details::details-content {
+    transition: none;
   }
 }
