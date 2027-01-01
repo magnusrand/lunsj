@@ -316,7 +316,7 @@ test("reminds only when a review is missing or outdated", async () => {
   const ask = async (clientId, regularCanteen = KEY) =>
     (await post("/api/mine-anmeldelser", { clientId, regularCanteen })).text();
   assert.match(await ask("a"), /ikke anmeldt den ennå/);
-  assert.match(await ask("a", ""), /ikke skrevet noen anmeldelse ennå/);
+  assert.match(await ask("a", ""), /ikke anmeldt noen kantine ennå/);
 
   await post("/api/anmeldelse", { addressKey: KEY, clientId: "a", rating: "4" });
   assert.doesNotMatch(await ask("a"), /review-prompt/);
