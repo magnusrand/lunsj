@@ -11,6 +11,8 @@ const { searchCompanies, getCompany } = require("./lib/brreg");
 const { normalizeAddress } = require("./lib/address");
 const { geocodeAddress } = require("./lib/kartverket");
 const dates = require("./lib/dates");
+const canteenLists = require("./lib/canteens");
+const { TAGS, countedTags } = require("./lib/tags");
 const { text, documentId, parseReview } = require("./lib/validation");
 const {
   getCanteen,
@@ -23,16 +25,16 @@ const {
   deleteReview,
   deletePreviousReview,
   nextReviewDate,
-  getTopCanteens,
-  getTopRatedCanteens,
+  setHelpful,
+  getReviewedCanteens,
   getRecentReviews,
   getCanteensAtAddress,
   getNextCanteenKey,
   addFeedback,
-  getAllCanteensWithCoordinates,
   backfillCoordinates,
 } = require("./lib/firestore");
 
+const SITE_URL = "https://god-lunsj.web.app";
 const expressApp = express();
 
 // Through Firebase Hosting, X-Forwarded-For is "visitor, Google edge", and the
@@ -96,12 +98,13 @@ expressApp.post("/api/sok-bedrift", searchLimiter, sharedSearchLimiter);
 expressApp.post("/api/anmeldelse", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/endre-anmeldelse", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/slett-anmeldelse", writeLimiter, sharedWriteLimiter);
+expressApp.post("/api/nyttig", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/velg-bedrift", selectCompanyLimiter, sharedWriteLimiter);
 expressApp.post("/api/legg-til-kantine", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/tilbakemelding", writeLimiter, sharedWriteLimiter);
 
 expressApp.set("view engine", "ejs");
-Object.assign(expressApp.locals, dates);
+Object.assign(expressApp.locals, dates, canteenLists, { TAGS, countedTags, SITE_URL });
 // Browsers cache static files for an hour. A new address per deploy keeps an old
 // script or stylesheet from being used with new HTML.
 expressApp.locals.assetVersion = encodeURIComponent(
@@ -142,16 +145,49 @@ async function isCanteenAtAddress(addressKey, baseAddressKey) {
 
 // Landing page
 expressApp.get("/", asyncRoute(async (req, res) => {
-  try {
-    const [topCanteens, topRatedCanteens] = await Promise.all([
-      getTopCanteens(6).catch((e) => { console.error("getTopCanteens error:", e); return []; }),
-      getTopRatedCanteens(6).catch((e) => { console.error("getTopRatedCanteens error:", e); return []; }),
-    ]);
-    res.render("index", { topCanteens, topRatedCanteens });
-  } catch (err) {
+  const canteens = await getReviewedCanteens().catch((err) => {
     console.error("Error loading landing page:", err);
-    res.render("index", { topCanteens: [], topRatedCanteens: [] });
-  }
+    return [];
+  });
+  res.render("index", {
+    popular: canteenLists.mostReviewed(canteens, 5),
+    best: canteenLists.topRated(canteens, 5),
+    cities: canteenLists.cities(canteens).slice(0, 8),
+  });
+}));
+
+/** All canteens, or those in one city, in the order the visitor picked. */
+async function renderCanteenList(req, res, slug) {
+  const canteens = await getReviewedCanteens();
+  const cities = canteenLists.cities(canteens);
+  const city = slug ? cities.find((c) => c.slug === slug) : null;
+  if (slug && !city) return res.status(404).render("404");
+
+  const sortKey = Object.hasOwn(canteenLists.SORTS, text(req.query.sorter)) ? req.query.sorter : "vurdering";
+  const shown = city ? canteens.filter((c) => canteenLists.citySlug(c.city) === slug) : canteens;
+  res.render("canteen-list", {
+    canteens: canteenLists.SORTS[sortKey].sort(shown),
+    city,
+    cities,
+    sortKey,
+    path: city ? `/by/${slug}` : "/kantiner",
+  });
+}
+
+expressApp.get("/kantiner", asyncRoute((req, res) => renderCanteenList(req, res, null)));
+expressApp.get("/by/:city", asyncRoute((req, res) => renderCanteenList(req, res, req.params.city)));
+
+expressApp.get("/sitemap.xml", asyncRoute(async (req, res) => {
+  const canteens = await getReviewedCanteens();
+  const paths = [
+    "/", "/kart", "/kantiner",
+    ...canteenLists.cities(canteens).map((c) => `/by/${c.slug}`),
+    ...canteens.map((c) => `/kantine/${encodeURIComponent(c.addressKey)}`),
+  ];
+  const urls = paths.map((p) => `<url><loc>${SITE_URL}${p.replace(/&/g, "&amp;").replace(/'/g, "&apos;")}</loc></url>`);
+  res.type("application/xml").send(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`
+  );
 }));
 
 // Canteen page
@@ -395,6 +431,19 @@ expressApp.post("/api/slett-anmeldelse", asyncRoute(async (req, res) => {
   }
 }));
 
+// Mark or unmark a review as helpful
+expressApp.post("/api/nyttig", asyncRoute(async (req, res) => {
+  const addressKey = documentId(req.body.addressKey);
+  const reviewId = documentId(req.body.reviewId);
+  const clientId = text(req.body.clientId, 100);
+  const helpful = req.body.helpful === "true";
+  if (!addressKey || !reviewId || !clientId) return res.status(400).send("");
+
+  const result = await setHelpful(addressKey, reviewId, clientId, helpful);
+  if (result.notFound) return res.status(404).send("");
+  res.render("partials/helpful-form", { addressKey, reviewId, count: result.count, marked: helpful });
+}));
+
 // Recent reviews (HTMX lazy load)
 expressApp.get("/api/siste-anmeldelser", asyncRoute(async (req, res) => {
   try {
@@ -512,7 +561,19 @@ expressApp.post("/api/tilbakemelding", asyncRoute(async (req, res) => {
 // Map page
 expressApp.get("/kart", asyncRoute(async (req, res) => {
   try {
-    const canteens = await getAllCanteensWithCoordinates();
+    const canteens = (await getReviewedCanteens())
+      .filter((c) => c.lat != null && c.lon != null)
+      .map((c) => ({
+        addressKey: c.addressKey,
+        name: c.street,
+        place: `${c.canteenName ? `${c.canteenName}, ` : ""}${canteenLists.cityName(c.city)}`,
+        rating: c.averageRating,
+        score: canteenLists.formatRating(c.averageRating),
+        level: canteenLists.scoreLevel(c.averageRating),
+        totalReviews: c.totalReviews,
+        lat: c.lat,
+        lon: c.lon,
+      }));
     const focusKey = req.query.kantine || null;
     const focusCanteen = focusKey ? canteens.find((c) => c.addressKey === focusKey) : null;
     res.render("map", { canteens, focusCanteen, needsMap: true });

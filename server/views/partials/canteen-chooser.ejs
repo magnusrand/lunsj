@@ -26,7 +26,7 @@
         <span class="canteen-chooser-card-address"><%= c.street %></span>
       <% } %>
       <span class="canteen-chooser-card-meta">
-        <%= c.averageRating ? c.averageRating.toFixed(1) + ' ★' : 'Ingen rating' %>
+        <%= c.averageRating ? formatRating(c.averageRating) + ' av 5' : 'Ingen rating' %>
         &middot; <%= c.totalReviews || 0 %> anmeldelse<%= (c.totalReviews || 0) !== 1 ? 'r' : '' %>
       </span>
     </button>

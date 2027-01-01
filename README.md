@@ -7,6 +7,9 @@ En nettapp for å vurdere og oppdage kantiner på norske arbeidsplasser. Ansatte
 - **Bedriftssøk** — Søk opp arbeidsplassen din via Brreg (filtrerer på bedrifter med 5+ ansatte)
 - **Vurderinger** — Gi kantinen 1–5 stjerner og legg igjen en kommentar
 - **Oppdaterte meninger** — Skriv en ny anmeldelse etter 30 dager. Bare den nyeste teller i snittet, og de tidligere vises under den. Egne anmeldelser kan redigeres og slettes
+- **Stikkord** — Beskriv kantinen med ett trykk, for eksempel «God salatbar» eller «Lang kø»
+- **Byer og kart** — Sorterbare lister per by, og kart med fargede poeng, filter og «Nær meg»
+- **Deling og snarvei** — Del en kantine med forhåndsvisning, og lagre din egen kantine i nettleseren
 - **Kantineinfo** — Del detaljer om pris, betalingsmodell, serveringstype og ansattrabatt
 - **Flerkantine-støtte** — Håndterer adresser med flere kantiner (f.eks. kontorbygg)
 - **Topplister og siste vurderinger** — Se de best vurderte kantinene og nylige anmeldelser
@@ -32,6 +35,8 @@ En nettapp for å vurdere og oppdage kantiner på norske arbeidsplasser. Ansatte
 │   ├── lib/
 │   │   ├── brreg.js     # Brreg-integrasjon
 │   │   ├── firestore.js # Databaseoperasjoner
+│   │   ├── canteens.js  # Rangering, sortering og byer
+│   │   ├── tags.js      # Stikkord i anmeldelser
 │   │   └── address.js   # Adressenormalisering
 │   └── views/           # EJS-maler og partials
 ├── .github/workflows/   # CI/CD med GitHub Actions

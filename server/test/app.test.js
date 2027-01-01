@@ -63,10 +63,11 @@ beforeEach(async () => {
 
 test("pages render", async () => {
   await post("/api/anmeldelse", { addressKey: KEY, rating: "4", clientId: "a", comment: "Godt" });
-  for (const path of ["/", "/kart", `/kantine/${KEY}`, "/api/siste-anmeldelser", "/api/manuell-kantine"]) {
+  for (const path of ["/", "/kart", `/kantine/${KEY}`, "/kantiner", "/kantiner?sorter=pris", "/kantiner?sorter=constructor", "/by/oslo", "/sitemap.xml", "/api/siste-anmeldelser", "/api/manuell-kantine"]) {
     assert.equal((await fetch(base + path)).status, 200, path);
   }
   assert.equal((await fetch(`${base}/kantine/finnes-ikke`)).status, 404);
+  assert.equal((await fetch(`${base}/by/finnes-ikke`)).status, 404);
   assert.equal((await fetch(`${base}/kantine/${encodeURIComponent(`${KEY}/reviews/x`)}`)).status, 404);
   assert.equal((await fetch(`${base}/kantine/%E0%A4%A`)).status, 400);
 });
@@ -124,13 +125,14 @@ test("manual canteen keeps its name", async () => {
 });
 
 test("top rated prefers rating and requires two reviews", async () => {
-  const { getTopRatedCanteens } = require("../lib/firestore");
+  const { getReviewedCanteens } = require("../lib/firestore");
+  const { topRated } = require("../lib/canteens");
   await Promise.all([
     ...Array.from({ length: 55 }, (_, i) => canteen(`single-${i}`, { averageRating: 5, totalReviews: 1 })),
     canteen("best", { averageRating: 4.9, totalReviews: 40 }),
     canteen("ok", { averageRating: 3, totalReviews: 2 }),
   ]);
-  assert.deepEqual((await getTopRatedCanteens(6)).map((c) => c.addressKey), ["best", "ok"]);
+  assert.deepEqual(topRated(await getReviewedCanteens(), 6).map((c) => c.addressKey), ["best", "ok"]);
 });
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -241,6 +243,60 @@ test("review age is written in Norwegian", () => {
 
 const sendFeedback = (forwardedFor) =>
   post("/api/tilbakemelding", { message: "" }, { "x-forwarded-for": forwardedFor });
+
+test("one perfect pair of reviews does not beat many very good ones", () => {
+  const { topRated } = require("../lib/canteens");
+  const list = [
+    { addressKey: "few", averageRating: 5, totalReviews: 2 },
+    { addressKey: "many", averageRating: 4.7, totalReviews: 20 },
+    { addressKey: "poor", averageRating: 2, totalReviews: 20 },
+  ];
+  assert.deepEqual(topRated(list, 3).map((c) => c.addressKey), ["many", "few", "poor"]);
+});
+
+test("city pages join different spellings of the same city", async () => {
+  await canteen("a", { city: "OSLO", street: "Agata 1", averageRating: 4, totalReviews: 1 });
+  await canteen("b", { city: "Oslo", street: "Bgata 2", averageRating: 3, totalReviews: 1 });
+  await canteen("c", { city: "KRISTIANSAND S", street: "Cgata 3", averageRating: 3, totalReviews: 1 });
+  const page = await (await fetch(`${base}/by/oslo`)).text();
+  assert.match(page, /Agata 1/);
+  assert.match(page, /Bgata 2/);
+  assert.doesNotMatch(page, /Cgata 3/);
+  assert.match(await (await fetch(`${base}/by/kristiansand`)).text(), /Kantiner i Kristiansand/);
+});
+
+test("tags are counted, limited to known ones, and follow edits and deletion", async () => {
+  const send = (path, tags, extra = {}) => {
+    const body = new URLSearchParams({ addressKey: KEY, clientId: "a", rating: "4", ...extra });
+    tags.forEach((tag) => body.append("tags", tag));
+    return fetch(base + path, { method: "POST", redirect: "manual", body });
+  };
+  await send("/api/anmeldelse", ["good_salad", "long_queue", "hacked"]);
+  assert.deepEqual((await getCanteen()).tags, { good_salad: 1, long_queue: 1 });
+  assert.match(await (await fetch(`${base}/kantine/${KEY}`)).text(), /God salatbar/);
+
+  const reviewId = (await getReviews())[0].id;
+  await send("/api/endre-anmeldelse", ["good_salad"], { reviewId });
+  assert.deepEqual((await getCanteen()).tags, { good_salad: 1 });
+  await post("/api/slett-anmeldelse", { addressKey: KEY, clientId: "a", reviewId });
+  assert.deepEqual((await getCanteen()).tags, {});
+});
+
+test("helpful counts each visitor once, never the author, and never exposes client IDs", async () => {
+  await post("/api/anmeldelse", { addressKey: KEY, clientId: "secret-author", rating: "4" });
+  const reviewId = (await getReviews())[0].id;
+  const vote = (clientId, helpful) => post("/api/nyttig", { addressKey: KEY, reviewId, clientId, helpful });
+  await Promise.all([vote("secret-b", "true"), vote("secret-b", "true"), vote("secret-c", "true")]);
+  assert.equal((await vote("secret-author", "true")).status, 404);
+  assert.equal((await getReviews())[0].data().helpfulBy.length, 2);
+
+  await post("/api/endre-anmeldelse", { addressKey: KEY, clientId: "secret-author", reviewId, rating: "3" });
+  assert.equal((await getReviews())[0].data().helpfulBy.length, 2);
+  assert.doesNotMatch(await (await fetch(`${base}/kantine/${KEY}`)).text(), /secret-/);
+
+  await vote("secret-b", "false");
+  assert.equal((await getReviews())[0].data().helpfulBy.length, 1);
+});
 
 test("rate limit follows the visitor, not the changing Google edge address", async () => {
   const remaining = async (forwardedFor) =>

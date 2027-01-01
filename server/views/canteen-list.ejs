@@ -1,0 +1,25 @@
+<% const heading = city ? 'Kantiner i ' + city.name : 'Alle kantiner'; %>
+<%- include('partials/header', {
+  title: heading,
+  description: 'Se ' + canteens.length + ' anmeldte ' + (canteens.length === 1 ? 'kantine' : 'kantiner') + (city ? ' i ' + city.name : ' i Norge') + ', med vurderinger og priser.',
+  path
+}) %>
+
+<h1><%= heading %></h1>
+<nav class="list-cities" aria-label="Byer"><%- include('partials/city-links', { cities, current: city ? city.slug : '' }) %></nav>
+
+<% if (canteens.length > 0) { %>
+<nav class="sorts" aria-label="Sortering">
+  <span>Sorter etter</span>
+  <% Object.entries(SORTS).forEach(([key, sort]) => { %>
+  <a href="<%= path %>?sorter=<%= key %>"<%- key === sortKey ? ' aria-current="true"' : '' %>><%= sort.label %></a>
+  <% }) %>
+</nav>
+<ul class="canteen-rows">
+  <% canteens.forEach(canteen => { %><%- include('partials/canteen-card', { canteen }) %><% }) %>
+</ul>
+<% } else { %>
+<p class="empty-text">Ingen kantiner er anmeldt ennå. <a href="/">Søk opp arbeidsplassen din</a> for å være først.</p>
+<% } %>
+
+<%- include('partials/footer') %>

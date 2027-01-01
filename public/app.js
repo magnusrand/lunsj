@@ -185,3 +185,88 @@
 
   syncExpanded();
 })();
+
+/** localStorage values are only conveniences, so unreadable ones are ignored. */
+function readStored(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+// "Nyttig" buttons: the server does not know who is visiting when it renders the
+// page, so this browser remembers which reviews it has marked.
+(function () {
+  const KEY = "lunsj_helpful";
+
+  function syncHelpful() {
+    const marked = new Set(readStored(KEY, []));
+    const own = document.querySelector(".my-review");
+    document.querySelectorAll(".helpful").forEach(function (form) {
+      const id = form.dataset.reviewId;
+      if (form.dataset.marked === "true") marked.add(id);
+      if (form.dataset.marked === "false") marked.delete(id);
+      const isMarked = marked.has(id);
+      form.querySelector("button").setAttribute("aria-pressed", String(isMarked));
+      form.elements.helpful.value = String(!isMarked);
+      form.hidden = Boolean(own && own.dataset.reviewId === id);
+    });
+    localStorage.setItem(KEY, JSON.stringify([...marked]));
+  }
+
+  syncHelpful();
+  document.body.addEventListener("htmx:afterSettle", syncHelpful);
+})();
+
+// "Din kantine": chosen on a canteen page, shown as a shortcut on the front page
+(function () {
+  const KEY = "lunsj_my_canteen";
+  const link = document.getElementById("my-canteen-link");
+  const button = document.getElementById("my-canteen-button");
+  const saved = readStored(KEY, null);
+
+  if (link && saved && saved.key) {
+    link.href = "/kantine/" + encodeURIComponent(saved.key);
+    link.querySelector("strong").textContent = saved.name;
+    link.hidden = false;
+  }
+
+  if (button) {
+    const canteen = button.parentElement.dataset;
+    let isMine = Boolean(saved && saved.key === canteen.addressKey);
+    const show = function () {
+      button.setAttribute("aria-pressed", String(isMine));
+    };
+    button.addEventListener("click", function () {
+      isMine = !isMine;
+      if (isMine) localStorage.setItem(KEY, JSON.stringify({ key: canteen.addressKey, name: canteen.name }));
+      else localStorage.removeItem(KEY);
+      show();
+    });
+    show();
+    button.hidden = false;
+  }
+})();
+
+// Share with the device's own menu, or copy the link where there is none
+(function () {
+  const button = document.getElementById("share-button");
+  if (!button) return;
+  const status = document.getElementById("share-status");
+  const url = location.origin + location.pathname;
+
+  button.addEventListener("click", async function () {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: document.title, url });
+      } else {
+        await navigator.clipboard.writeText(url);
+        status.textContent = "Lenken er kopiert";
+      }
+    } catch (err) {
+      if (err.name !== "AbortError") status.textContent = "Kopier lenken fra adressefeltet";
+    }
+  });
+  button.hidden = false;
+})();

@@ -3,15 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title><%= typeof title !== 'undefined' ? title + ' — Lunsjguiden' : 'Lunsjguiden — finn og anmeld kantinen din' %></title>
-    <meta
-      name="description"
-      content="<%= typeof description !== 'undefined' ? description : 'Søk opp arbeidsplassen din og finn eller legg igjen anmeldelser om kantinen.' %>"
-    />
+    <%
+      const pageTitle = locals.title ? title + ' | Lunsjguiden' : 'Lunsjguiden: finn og anmeld kantinen din';
+      const pageDescription = locals.description || 'Søk opp arbeidsplassen din og finn eller legg igjen anmeldelser om kantinen.';
+    %>
+    <title><%= pageTitle %></title>
+    <meta name="description" content="<%= pageDescription %>" />
+    <meta property="og:site_name" content="Lunsjguiden" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="nb_NO" />
+    <meta property="og:title" content="<%= locals.shareTitle || pageTitle %>" />
+    <meta property="og:description" content="<%= pageDescription %>" />
+    <meta property="og:image" content="<%= SITE_URL %>/share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#3F5C39" />
+    <% if (locals.path) { %>
+    <link rel="canonical" href="<%= SITE_URL + path %>" />
+    <meta property="og:url" content="<%= SITE_URL + path %>" />
+    <% } %>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -33,7 +48,10 @@
     <nav class="nav" aria-label="Hovednavigasjon">
       <div class="container nav-container">
         <a href="/" class="nav-logo">Lunsjguiden</a>
-        <a href="/kart" class="nav-link">Kart</a>
+        <div class="nav-links">
+          <a href="/kantiner" class="nav-link">Kantiner</a>
+          <a href="/kart" class="nav-link">Kart</a>
+        </div>
       </div>
     </nav>
 

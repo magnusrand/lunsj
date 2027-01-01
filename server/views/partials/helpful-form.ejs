@@ -1,0 +1,7 @@
+<form class="helpful" hx-post="/api/nyttig" hx-swap="outerHTML" data-review-id="<%= reviewId %>"<%- locals.marked === undefined ? '' : ' data-marked="' + marked + '"' %>>
+  <input type="hidden" name="addressKey" value="<%= addressKey %>">
+  <input type="hidden" name="reviewId" value="<%= reviewId %>">
+  <input type="hidden" name="clientId" value="">
+  <input type="hidden" name="helpful" value="<%= !locals.marked %>">
+  <button type="submit" class="chip" aria-pressed="<%= Boolean(locals.marked) %>">Nyttig<% if (count > 0) { %> <span class="chip-count"><%= count %></span><% } %></button>
+</form>

@@ -15,6 +15,17 @@
 
   <%- include('star-input', { review, formId }) %>
 
+  <%- include('tag-input', { review }) %>
+
+  <textarea
+    name="comment"
+    placeholder="Skriv en kommentar (valgfritt)&hellip;"
+    rows="3"
+    maxlength="500"
+    class="form-textarea"
+    aria-label="Kommentar"
+  ><%= isEdit && review.comment ? review.comment : '' %></textarea>
+
   <% if (companies.length > 1) { %>
     <label for="company-select-<%= formId %>" class="sr-only">Velg bedrift</label>
     <select name="companyName" id="company-select-<%= formId %>" class="form-select">
@@ -27,17 +38,9 @@
     <input type="hidden" name="companyName" value="<%= companies[0].name %>">
   <% } %>
 
-  <textarea
-    name="comment"
-    placeholder="Skriv en kommentar (valgfritt)&hellip;"
-    rows="3"
-    maxlength="500"
-    class="form-textarea"
-    aria-label="Kommentar"
-  ><%= isEdit && review.comment ? review.comment : '' %></textarea>
-
-  <details class="form-details" open>
-    <summary class="form-details-summary">Om kantinen (valgfritt)</summary>
+  <% var hasDetails = isEdit && ['paymentType', 'price', 'servingType', 'employeeDiscount'].some(field => review[field] != null); %>
+  <details class="form-details"<%= hasDetails ? ' open' : '' %>>
+    <summary class="form-details-summary">Legg til pris og detaljer (valgfritt)</summary>
     <div class="form-details-content">
 
       <fieldset class="form-fieldset">

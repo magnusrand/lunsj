@@ -1,87 +1,107 @@
-<% var title = canteen.street + ', ' + canteen.city + (canteen.canteenName ? ' — ' + canteen.canteenName : ''); var description = 'Anmeldelser av kantinen på ' + canteen.street + ', ' + canteen.postalCode + ' ' + canteen.city; %>
-<%- include('partials/header', { title, description }) %>
+<%
+  const city = cityName(canteen.city);
+  const place = canteen.street + ', ' + city + (canteen.canteenName ? ' (' + canteen.canteenName + ')' : '');
+  const reviewCount = canteen.totalReviews + ' anmeldelse' + (canteen.totalReviews !== 1 ? 'r' : '');
+  const tags = countedTags(canteen.tags);
+  const reviewed = canteen.totalReviews > 0;
+%>
+<%- include('partials/header', {
+  title: place,
+  shareTitle: reviewed ? place + ': ' + formatRating(canteen.averageRating) + ' av 5' : place,
+  description: reviewed
+    ? reviewCount + ' av kantinen' + (tags.length > 0 ? '. Folk nevner: ' + tags.slice(0, 3).map(t => t.label.toLowerCase()).join(', ') : '') + '.'
+    : 'Ingen har anmeldt denne kantinen ennå. Bli den første!',
+  path: '/kantine/' + encodeURIComponent(canteen.addressKey)
+}) %>
 
 <article class="canteen-page">
   <header class="canteen-header">
-    <h1><%= canteen.street %></h1>
-    <% if (canteen.canteenName) { %>
-      <p class="canteen-address"><%= canteen.canteenName %> &middot; <%= canteen.postalCode %> <%= canteen.city %></p>
-    <% } else { %>
-      <p class="canteen-address"><%= canteen.postalCode %> <%= canteen.city %></p>
-    <% } %>
+    <%- include('partials/score-plate', { rating: canteen.averageRating, size: 'large' }) %>
+    <div>
+      <h1><%= canteen.street %></h1>
+      <p class="canteen-address"><%= canteen.canteenName ? canteen.canteenName + ', ' : '' %><%= canteen.postalCode %> <%= city %></p>
+      <p class="canteen-rating">
+        <% if (reviewed) { %><span class="sr-only"><%= formatRating(canteen.averageRating) %> av 5,</span><% } %>
+        <%= reviewCount %><% if (reviews.length > 0 && reviews[0].createdAt) { %>, siste <%= timeAgo(reviews[0].createdAt) %><% } %>
+      </p>
+      <div class="canteen-actions" data-address-key="<%= canteen.addressKey %>" data-name="<%= canteen.street %>">
+        <button type="button" class="btn" id="share-button" hidden>Del kantinen</button>
+        <button type="button" class="btn" id="my-canteen-button" aria-pressed="false" hidden>Dette er min kantine</button>
+        <span id="share-status" role="status"></span>
+      </div>
+    </div>
   </header>
 
-  <% if (canteen.lat != null && canteen.lon != null) { %>
-  <section class="canteen-minimap">
-    <a href="/kart?kantine=<%= encodeURIComponent(canteen.addressKey) %>" class="minimap-link">
-      <div id="minimap" class="minimap" data-lat="<%= canteen.lat %>" data-lon="<%= canteen.lon %>" aria-hidden="true"></div>
-      <span class="minimap-overlay">Se på kart &rarr;</span>
-    </a>
-  </section>
-  <% } %>
-
-  <div class="canteen-summary">
-    <div class="rating-large">
-      <span class="rating-number"><%= canteen.averageRating ? canteen.averageRating.toFixed(1) : '—' %></span>
-      <%- include('partials/star-rating', { rating: canteen.averageRating || 0 }) %>
-      <span class="rating-count"><%= canteen.totalReviews %> anmeldelse<%= canteen.totalReviews !== 1 ? 'r' : '' %></span>
-      <% if (reviews.length > 0 && reviews[0].createdAt) { %>
-      <span class="rating-latest">Siste: <%= timeAgo(reviews[0].createdAt) %></span>
+  <div class="canteen-layout">
+    <div class="canteen-summary">
+      <% if (typeof showLowScore !== 'undefined' && showLowScore) { %>
+      <p class="low-rating-nudge">Misfornøyd med kantinen? Kanskje du finner noe bedre i nærheten på <a href="https://www.konsulentshawarma.no/" target="_blank" rel="noopener">Konsulent-Shawarma</a>!</p>
       <% } %>
-    </div>
-
-    <% if (canteen.ratingDistribution) { %>
-    <div class="rating-bars">
-      <% for (let i = 5; i >= 1; i--) {
-        const count = (canteen.ratingDistribution && canteen.ratingDistribution[i]) || 0;
-        const pct = canteen.totalReviews > 0 ? (count / canteen.totalReviews) * 100 : 0;
-      %>
-      <div class="rating-bar-row">
-        <span class="rating-bar-label"><%= i %></span>
-        <div class="rating-bar-track">
-          <div class="rating-bar-fill" style="width: <%= pct %>%"></div>
+      <% if (tags.length > 0) { %>
+      <h2>Folk nevner</h2>
+      <ul class="chips">
+        <% tags.forEach(tag => { %><li class="chip chip-plain"><%= tag.label %> <span class="chip-count"><%= tag.count %></span></li><% }) %>
+      </ul>
+      <% } %>
+      <% if (reviewed && canteen.ratingDistribution) { %>
+      <div class="rating-bars">
+        <% for (let i = 5; i >= 1; i--) {
+          const count = canteen.ratingDistribution[i] || 0;
+        %>
+        <div class="rating-bar-row">
+          <span class="rating-bar-label"><%= i %><span class="sr-only"> stjerner:</span></span>
+          <div class="rating-bar-track">
+            <div class="rating-bar-fill" style="width: <%= (count / canteen.totalReviews) * 100 %>%"></div>
+          </div>
+          <span class="rating-bar-count"><%= count %></span>
         </div>
-        <span class="rating-bar-count"><%= count %></span>
+        <% } %>
       </div>
       <% } %>
     </div>
-    <% } %>
-  </div>
 
-  <% if (typeof showLowScore !== 'undefined' && showLowScore) { %>
-  <p class="low-rating-nudge">Misfornøyd med kantinen? Kanskje du finner noe bedre i nærheten på <a href="https://www.konsulentshawarma.no/" target="_blank" rel="noopener">Konsulent-Shawarma</a>!</p>
-  <% } %>
+    <aside class="canteen-aside">
+      <%- include('partials/canteen-info', { canteen }) %>
 
-  <%- include('partials/canteen-info', { canteen }) %>
-
-  <% if (canteen.companies && canteen.companies.length > 0) { %>
-  <section class="canteen-companies">
-    <h2>Bedrifter med denne kantinen</h2>
-    <ul class="company-list">
-      <% canteen.companies.forEach(c => { %>
-        <li><%= c.name %></li>
-      <% }) %>
-    </ul>
-  </section>
-  <% } %>
-
-  <section class="canteen-reviews" id="reviews-section" aria-live="polite">
-    <h2>Anmeldelser</h2>
-
-    <div id="review-form-container" data-address-key="<%= canteen.addressKey %>">
-      <%- include('partials/review-form', { addressKey: canteen.addressKey, companies: canteen.companies || [], review: null, formId: 'new' }) %>
-    </div>
-
-    <div id="reviews-list">
-      <% if (reviews.length === 0) { %>
-        <p class="empty-text">Ingen anmeldelser ennå. Bli den første!</p>
-      <% } else { %>
-        <% reviews.forEach(review => { %>
-          <%- include('partials/review-card', { review }) %>
-        <% }) %>
+      <% if (canteen.companies && canteen.companies.length > 0) { %>
+      <section class="canteen-companies">
+        <h2>Bedrifter med denne kantinen</h2>
+        <ul class="company-list">
+          <% canteen.companies.forEach(c => { %>
+            <li><%= c.name %></li>
+          <% }) %>
+        </ul>
+      </section>
       <% } %>
-    </div>
-  </section>
+
+      <% if (canteen.lat != null && canteen.lon != null) { %>
+      <section class="canteen-minimap">
+        <a href="/kart?kantine=<%= encodeURIComponent(canteen.addressKey) %>" class="minimap-link">
+          <div id="minimap" class="minimap" data-lat="<%= canteen.lat %>" data-lon="<%= canteen.lon %>" aria-hidden="true"></div>
+          <span class="minimap-overlay">Se på kart</span>
+        </a>
+      </section>
+      <% } %>
+    </aside>
+
+    <section class="canteen-reviews" id="reviews-section" aria-live="polite">
+      <h2>Anmeldelser</h2>
+
+      <div id="review-form-container" data-address-key="<%= canteen.addressKey %>">
+        <%- include('partials/review-form', { addressKey: canteen.addressKey, companies: canteen.companies || [], review: null, formId: 'new' }) %>
+      </div>
+
+      <div id="reviews-list">
+        <% if (reviews.length === 0) { %>
+          <p class="empty-text">Ingen anmeldelser ennå. Bli den første!</p>
+        <% } else { %>
+          <% reviews.forEach(review => { %>
+            <%- include('partials/review-card', { review, addressKey: canteen.addressKey }) %>
+          <% }) %>
+        <% } %>
+      </div>
+    </section>
+  </div>
 </article>
 
 <%- include('partials/footer') %>

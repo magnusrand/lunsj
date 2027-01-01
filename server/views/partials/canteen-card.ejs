@@ -1,23 +1,20 @@
-<a href="/kantine/<%= canteen.addressKey %>" class="canteen-card" aria-label="<%= canteen.canteenName || canteen.street %>, <%= canteen.city %> — <%= canteen.averageRating ? canteen.averageRating.toFixed(1) + ' av 5' : 'ingen vurdering' %>, <%= canteen.totalReviews %> anmeldelse<%= canteen.totalReviews !== 1 ? 'r' : '' %>">
-  <div class="canteen-card-rating">
-    <%- include('star-rating', { rating: canteen.averageRating || 0 }) %>
-    <span class="canteen-card-score"><%= canteen.averageRating ? canteen.averageRating.toFixed(1) : '—' %></span>
-  </div>
-  <h3 class="canteen-card-street"><%= canteen.street %></h3>
-  <% if (canteen.canteenName) { %>
-    <p class="canteen-card-city"><%= canteen.canteenName %> &middot; <%= canteen.postalCode %> <%= canteen.city %></p>
-  <% } else { %>
-    <p class="canteen-card-city"><%= canteen.postalCode %> <%= canteen.city %></p>
-  <% } %>
-  <p class="canteen-card-reviews"><%= canteen.totalReviews %> anmeldelse<%= canteen.totalReviews !== 1 ? 'r' : '' %></p>
-  <% if (canteen.companies && canteen.companies.length > 0) { %>
-  <div class="canteen-card-tags">
-    <% const maxTags = 3; canteen.companies.slice(0, maxTags).forEach(c => { %>
-      <span class="canteen-card-tag"><%= c.name %></span>
-    <% }) %>
-    <% if (canteen.companies.length > maxTags) { %>
-      <span class="canteen-card-tag canteen-card-tag--more">+<%= canteen.companies.length - maxTags %></span>
-    <% } %>
-  </div>
-  <% } %>
-</a>
+<% const reviewCount = canteen.totalReviews + ' anmeldelse' + (canteen.totalReviews !== 1 ? 'r' : '');
+   const names = (canteen.companies || []).map(c => c.name);
+   const price = lunchPrice(canteen); %>
+<li>
+  <a href="/kantine/<%= encodeURIComponent(canteen.addressKey) %>" class="canteen-row">
+    <%- include('score-plate', { rating: canteen.averageRating }) %>
+    <span class="sr-only"><%= canteen.averageRating ? formatRating(canteen.averageRating) + ' av 5.' : 'Ingen vurdering.' %></span>
+    <span class="canteen-row-text">
+      <span class="canteen-row-name"><%= canteen.street %></span>
+      <span class="canteen-row-place"><%= canteen.canteenName ? canteen.canteenName + ', ' : '' %><%= cityName(canteen.city) %></span>
+      <% if (names.length > 0) { %>
+      <span class="canteen-row-companies"><%= names.slice(0, 3).join(', ') %><%= names.length > 3 ? ' og ' + (names.length - 3) + ' til' : '' %></span>
+      <% } %>
+    </span>
+    <span class="canteen-row-meta">
+      <span><%= reviewCount %></span>
+      <% if (price != null) { %><span><%= price %> kr/lunsj</span><% } %>
+    </span>
+  </a>
+</li>

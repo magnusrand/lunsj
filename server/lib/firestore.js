@@ -219,6 +219,7 @@ async function createManualCanteen(addressKey, { street, postalCode, city, compa
 /** Days before a visitor can write a new review instead of editing the last one. */
 const NEW_REVIEW_AFTER_DAYS = 30;
 const MAX_PREVIOUS_REVIEWS = 50;
+const MAX_HELPFUL = 1000;
 
 /** The date from which the owner of a review can write a new one. */
 function nextReviewDate(review) {
@@ -274,11 +275,17 @@ function replaceInTotals(canteen, oldReview, newReview) {
   }
   if (priceField(after)) setPrices(priceField(after), (values) => values.push(after.price));
 
+  const tags = { ...canteen.tags };
+  for (const tag of before.tags || []) tags[tag] = (tags[tag] || 0) - 1;
+  for (const tag of after.tags || []) tags[tag] = (tags[tag] || 0) + 1;
+  for (const tag of Object.keys(tags)) if (tags[tag] <= 0) delete tags[tag];
+
   return {
     totalReviews: Math.max((canteen.totalReviews || 0) + (newReview ? 1 : 0) - (oldReview ? 1 : 0), 0),
     averageRating: count > 0 ? Math.round((sum / count) * 10) / 10 : 0,
     ratingDistribution: distribution,
     info,
+    tags,
     updatedAt: FieldValue.serverTimestamp(),
   };
 }
@@ -294,6 +301,7 @@ function reviewContent(review, canteen) {
   for (const field of ["paymentType", "price", "servingType", "employeeDiscount"]) {
     if (review[field] != null) content[field] = review[field];
   }
+  if (review.tags.length > 0) content.tags = review.tags;
   return content;
 }
 
@@ -319,7 +327,7 @@ async function addReview(addressKey, { clientId, ...review }) {
     const content = reviewContent(review, canteen);
     const data = { ...content, clientId, createdAt: FieldValue.serverTimestamp() };
     if (oldReview) {
-      const { clientId: _, previous = [], updatedAt, ...oldVersion } = oldReview;
+      const { clientId: _, helpfulBy, previous = [], updatedAt, ...oldVersion } = oldReview;
       data.previous = [{ ...oldVersion, id: randomUUID() }, ...previous].slice(0, MAX_PREVIOUS_REVIEWS);
     }
 
@@ -372,6 +380,7 @@ function updateReview(addressKey, reviewId, clientId, newReview) {
     const content = reviewContent(newReview, canteen);
     const data = { ...content, clientId, createdAt: review.createdAt, updatedAt: FieldValue.serverTimestamp() };
     if (review.previous) data.previous = review.previous;
+    if (review.helpfulBy) data.helpfulBy = review.helpfulBy;
     tx.update(canteenRef, replaceInTotals(canteen, review, content));
     tx.set(reviewRef, data);
   });
@@ -393,7 +402,25 @@ function deletePreviousReview(addressKey, reviewId, clientId, previousId) {
 }
 
 /**
+ * Mark or unmark someone else's review as helpful. Repeating a call changes nothing.
+ * Returns { notFound: true } for a missing review or the visitor's own.
+ */
+async function setHelpful(addressKey, reviewId, clientId, helpful) {
+  const ref = db().collection("canteens").doc(addressKey).collection("reviews").doc(reviewId);
+
+  return db().runTransaction(async (tx) => {
+    const doc = await tx.get(ref);
+    if (!doc.exists || doc.data().clientId === clientId) return { notFound: true };
+    const others = (doc.data().helpfulBy || []).filter((id) => id !== clientId);
+    const helpfulBy = helpful ? [...others, clientId].slice(-MAX_HELPFUL) : others;
+    tx.update(ref, { helpfulBy });
+    return { notFound: false, count: helpfulBy.length };
+  });
+}
+
+/**
  * Get reviews for a canteen, ordered by newest first.
+ * Leaves out the client IDs, which must never reach a page.
  */
 async function getReviews(addressKey, limit = 20) {
   const snapshot = await db()
@@ -404,43 +431,16 @@ async function getReviews(addressKey, limit = 20) {
     .limit(limit)
     .get();
 
-  return snapshot.docs.map((doc) => doc.data());
+  return snapshot.docs.map((doc) => {
+    const { clientId, helpfulBy = [], ...review } = doc.data();
+    return { ...review, id: doc.id, helpfulCount: helpfulBy.length };
+  });
 }
 
-/**
- * Get top canteens by total reviews.
- */
-async function getTopCanteens(limit = 6) {
-  const snapshot = await db()
-    .collection("canteens")
-    .where("totalReviews", ">", 0)
-    .orderBy("totalReviews", "desc")
-    .limit(limit)
-    .get();
-
+/** All canteens with at least one review. Lists, city pages and the map are built from these. */
+async function getReviewedCanteens() {
+  const snapshot = await db().collection("canteens").where("totalReviews", ">", 0).get();
   return snapshot.docs.map((doc) => doc.data());
-}
-
-/**
- * Get top rated canteens by average rating (minimum 2 reviews).
- * Reads best-rated first, in pages, and skips canteens with too few reviews.
- */
-async function getTopRatedCanteens(limit = 6) {
-  const pageSize = 50;
-  const query = db()
-    .collection("canteens")
-    .where("averageRating", ">", 0)
-    .orderBy("averageRating", "desc")
-    .limit(pageSize);
-
-  const canteens = [];
-  let page = await query.get();
-  while (true) {
-    canteens.push(...page.docs.map((doc) => doc.data()).filter((c) => c.totalReviews >= 2));
-    if (canteens.length >= limit || page.size < pageSize) break;
-    page = await query.startAfter(page.docs[page.size - 1]).get();
-  }
-  return canteens.slice(0, limit);
 }
 
 /**
@@ -474,32 +474,6 @@ async function getRecentReviews(limit = 8) {
 }
 
 /**
- * Get all canteens that have coordinates and at least one review.
- * Returns lightweight objects for the map page.
- */
-async function getAllCanteensWithCoordinates() {
-  const snapshot = await db()
-    .collection("canteens")
-    .where("totalReviews", ">", 0)
-    .get();
-
-  return snapshot.docs
-    .map((doc) => doc.data())
-    .filter((c) => c.lat != null && c.lon != null)
-    .map((c) => ({
-      addressKey: c.addressKey,
-      street: c.street,
-      postalCode: c.postalCode,
-      city: c.city,
-      canteenName: c.canteenName || null,
-      averageRating: c.averageRating,
-      totalReviews: c.totalReviews,
-      lat: c.lat,
-      lon: c.lon,
-    }));
-}
-
-/**
  * Backfill coordinates on an existing canteen doc.
  */
 async function backfillCoordinates(addressKey, lat, lon) {
@@ -527,12 +501,11 @@ module.exports = {
   deleteReview,
   deletePreviousReview,
   nextReviewDate,
-  getTopCanteens,
-  getTopRatedCanteens,
+  setHelpful,
+  getReviewedCanteens,
   getRecentReviews,
   getCanteensAtAddress,
   getNextCanteenKey,
   addFeedback,
-  getAllCanteensWithCoordinates,
   backfillCoordinates,
 };

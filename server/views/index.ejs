@@ -1,36 +1,38 @@
-<%- include('partials/header') %>
+<%- include('partials/header', { path: '/' }) %>
 
 <section class="hero">
-  <h1>Hvordan er lunsjen på jobben din?</h1>
-  <p class="hero-subtitle">Søk opp arbeidsplassen for å finne eller anmelde kantinen.</p>
-  <%- include('partials/search-bar') %>
-</section>
-
-<section class="section">
-  <h2 class="hero-pitch-title">For deg som bryr deg om lunsj</h2>
-  <p class="hero-pitch">Med tjenester som Google Maps og Vink har det aldri vært enklere å finne de beste restaurantene og kafeene &ndash; på jobben derimot er det ikke like lett. Vel, den tid er forbi; <strong>Lunsjguiden</strong> er her!</p>
-</section>
-
-<% if (topCanteens.length > 0) { %>
-<section class="section">
-  <h2 class="section-title">Populære kantiner</h2>
-  <div class="canteen-grid">
-    <% topCanteens.forEach(canteen => { %>
-      <%- include('partials/canteen-card', { canteen }) %>
-    <% }) %>
+  <div class="hero-text">
+    <h1>Hvordan er lunsjen på jobben din?</h1>
+    <p class="hero-subtitle">Søk opp arbeidsplassen for å finne eller anmelde kantinen.</p>
+    <%- include('partials/search-bar') %>
+    <a id="my-canteen-link" class="my-canteen-link" hidden>Gå til kantinen din: <strong></strong></a>
   </div>
+  <% if (best.length > 0) { %>
+  <a class="hero-plate" href="/kantine/<%= encodeURIComponent(best[0].addressKey) %>">
+    <%- include('partials/score-plate', { rating: best[0].averageRating, size: 'hero' }) %>
+    <span>Best i Norge nå: <%= best[0].street %>, <%= cityName(best[0].city) %></span>
+  </a>
+  <% } %>
+</section>
+
+<% if (cities.length > 0) { %>
+<section class="section">
+  <h2 class="section-title">Finn kantiner etter sted</h2>
+  <%- include('partials/city-links', { cities }) %>
 </section>
 <% } %>
 
-<% if (topRatedCanteens.length > 0) { %>
-<section class="section">
-  <h2 class="section-title">Høyest vurdert</h2>
-  <div class="canteen-grid">
-    <% topRatedCanteens.forEach(canteen => { %>
-      <%- include('partials/canteen-card', { canteen }) %>
-    <% }) %>
-  </div>
-</section>
+<% if (best.length > 0 || popular.length > 0) { %>
+<div class="section section-columns">
+  <% [['Høyest vurdert', best], ['Mest anmeldt', popular]].forEach(([heading, canteens]) => { if (canteens.length > 0) { %>
+  <section>
+    <h2 class="section-title"><%= heading %></h2>
+    <ul class="canteen-rows">
+      <% canteens.forEach(canteen => { %><%- include('partials/canteen-card', { canteen }) %><% }) %>
+    </ul>
+  </section>
+  <% } }) %>
+</div>
 <% } %>
 
 <section class="section">
@@ -43,6 +45,11 @@
   >
     <p class="loading-text">Laster anmeldelser&hellip;</p>
   </div>
+</section>
+
+<section class="section">
+  <h2 class="hero-pitch-title">For deg som bryr deg om lunsj</h2>
+  <p class="hero-pitch">Med tjenester som Google Maps og Vink har det aldri vært enklere å finne de beste restaurantene og kafeene &ndash; på jobben derimot er det ikke like lett. Vel, den tid er forbi; <strong>Lunsjguiden</strong> er her!</p>
 </section>
 
 <%- include('partials/footer') %>
