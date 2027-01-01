@@ -7,12 +7,6 @@
     <%- include('partials/search-bar') %>
     <a id="my-canteen-link" class="my-canteen-link" hidden>Gå til kantinen din: <strong></strong></a>
   </div>
-  <% if (best.length > 0) { %>
-  <a class="hero-plate" href="/kantine/<%= encodeURIComponent(best[0].addressKey) %>">
-    <%- include('partials/score-plate', { rating: best[0].averageRating, size: 'hero' }) %>
-    <span>Best i Norge nå: <%= best[0].street %>, <%= cityName(best[0].city) %></span>
-  </a>
-  <% } %>
 </section>
 
 <% if (cities.length > 0) { %>
