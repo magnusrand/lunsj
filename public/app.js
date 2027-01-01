@@ -227,7 +227,7 @@ function readStored(key, fallback) {
   document.body.addEventListener("htmx:afterSettle", syncHelpful);
 })();
 
-// "Din kantine": chosen on a canteen page, shown as a shortcut on the front page
+// "Jeg spiser lunsj her": chosen on a canteen page, shown as a shortcut on the front page
 (function () {
   const KEY = "lunsj_my_canteen";
   const link = document.getElementById("my-canteen-link");
