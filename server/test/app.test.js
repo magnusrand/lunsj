@@ -309,22 +309,23 @@ test("front page lists only the visitor's own reviews, newest first", async () =
   assert.ok(html.indexOf("Min nye") > 0 && html.indexOf("Min nye") < html.indexOf("Min gamle"));
   assert.doesNotMatch(html, /Andres|mine-id|other-id/);
   assert.equal(html.match(/Har den endret seg/g).length, 1);
-  assert.equal((await post("/api/mine-anmeldelser", { clientId: "unknown" })).status, 204);
   assert.equal((await post("/api/mine-anmeldelser", {})).status, 204);
 });
 
-test("reminds about the regular canteen only when its review is missing or outdated", async () => {
+test("reminds only when a review is missing or outdated", async () => {
   const ask = async (clientId, regularCanteen = KEY) =>
     (await post("/api/mine-anmeldelser", { clientId, regularCanteen })).text();
   assert.match(await ask("a"), /ikke anmeldt den ennå/);
-  assert.equal(await ask("a", ""), "");
+  assert.match(await ask("a", ""), /ikke skrevet noen anmeldelse ennå/);
 
   await post("/api/anmeldelse", { addressKey: KEY, clientId: "a", rating: "4" });
-  assert.doesNotMatch(await ask("a"), /regular-canteen-prompt/);
+  assert.doesNotMatch(await ask("a"), /review-prompt/);
+  assert.doesNotMatch(await ask("a", ""), /review-prompt/);
   await makeOlder(179);
-  assert.doesNotMatch(await ask("a"), /regular-canteen-prompt/);
+  assert.doesNotMatch(await ask("a"), /review-prompt/);
   await makeOlder(215);
   assert.match(await ask("a"), /Du anmeldte den for 7 måneder siden/);
+  assert.match(await ask("a", ""), /Du anmeldte Storgata 1 for 7 måneder siden/);
   assert.match(await (await fetch(`${base}/api/min-anmeldelse/${KEY}?clientId=a`)).text(), /Stemmer det fortsatt/);
 });
 
