@@ -8,14 +8,15 @@
   <% if (canRenew) { %>
   <% if (isOutdated(review)) { %>
   <div class="review-actions review-outdated">
-    <span>Det er en stund siden du anmeldte kantinen. Har noe endret seg?</span>
+    <span>Det er en stund siden du anmeldte kantinen. Fortsatt enig i anmeldelsen din?</span>
     <%- include('confirm-review-form', { addressKey, reviewId: review.id }) %>
+    <a class="btn btn-small btn-primary" href="#skriv-ny">Nei, skriv ny</a>
   </div>
   <% } %>
-  <details class="my-review-action">
+  <details class="my-review-action" id="skriv-ny">
     <summary>Skriv ny anmeldelse</summary>
     <p class="my-review-help">Har kantinen blitt bedre eller dårligere? Den nye anmeldelsen teller i snittet. Den forrige vises fortsatt under den nye, så andre kan se at de er skrevet av samme person.</p>
-    <%- include('review-form', { addressKey, companies, review: null, formId: 'new' }) %>
+    <%- include('review-form', { addressKey, companies, review: null, previous: review, formId: 'new' }) %>
   </details>
   <% } else { %>
   <p class="my-review-help">Du kan skrive en ny anmeldelse fra <%= formatDate(nextDate) %>. Fram til da kan du redigere denne.</p>

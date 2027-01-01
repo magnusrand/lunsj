@@ -3,12 +3,12 @@
   <p>
     <% if (!addressKey) { %>Du har ikke anmeldt noen kantine ennå. Hvor spiser du?
     <% } else if (!review) { %>Du har ikke anmeldt den faste kantinen din ennå.
-    <% } else { %>Du <%= review.confirmedAt ? 'bekreftet sist anmeldelsen av' : 'anmeldte' %> <%= street %> <%= timeAgo(validFrom(review)) %>. Har noe endret seg?<% } %>
+    <% } else { %>Du <%= review.confirmedAt ? 'bekreftet sist anmeldelsen av' : 'anmeldte' %> <%= street %> <%= timeAgo(validFrom(review)) %>. Fortsatt enig i anmeldelsen din?<% } %>
   </p>
   <% if (addressKey) { %>
   <div class="review-actions">
     <% if (review) { %><%- include('confirm-review-form', { addressKey, reviewId: review.id, onFrontPage: true }) %><% } %>
-    <a class="btn btn-small btn-primary" href="/kantine/<%= encodeURIComponent(addressKey) %>#reviews-section"><%= review ? 'Skriv ny' : 'Gi din anmeldelse' %></a>
+    <a class="btn btn-small btn-primary" href="/kantine/<%= encodeURIComponent(addressKey) %>#<%= review ? 'skriv-ny' : 'reviews-section' %>"><%= review ? 'Nei, skriv ny' : 'Gi din anmeldelse' %></a>
   </div>
   <% } %>
   <button type="button" class="review-prompt-close" data-dismiss-prompt aria-label="Skjul påminnelsen">&times;</button>

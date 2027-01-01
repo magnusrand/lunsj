@@ -17,9 +17,9 @@
   </a>
   <% if (outdated) { %>
   <div class="review-actions">
-    <span>Har noe endret seg?</span>
+    <span>Fortsatt enig?</span>
     <%- include('confirm-review-form', { addressKey: canteen.addressKey, reviewId: review.id, onFrontPage: true }) %>
-    <a class="btn btn-small btn-primary" href="/kantine/<%= encodeURIComponent(canteen.addressKey) %>#reviews-section" aria-label="Skriv ny anmeldelse av <%= canteen.street %>">Skriv ny</a>
+    <a class="btn btn-small btn-primary" href="/kantine/<%= encodeURIComponent(canteen.addressKey) %>#skriv-ny">Nei, skriv ny<span class="sr-only"> anmeldelse av <%= canteen.street %></span></a>
   </div>
   <% } %>
 </li>

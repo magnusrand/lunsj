@@ -1247,6 +1247,11 @@ h3 {
   gap: 0.75rem;
 }
 
+.form-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
 .form-fieldset {
   border: none;
   padding: 0;

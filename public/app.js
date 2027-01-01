@@ -45,6 +45,23 @@
 
   checkExistingReview();
 
+  // "Nei, skriv ny" links to #skriv-ny, which is loaded after the page
+  function openNewReview() {
+    const details = document.getElementById("skriv-ny");
+    if (location.hash !== "#skriv-ny" || !details) return;
+    details.open = true;
+    details.scrollIntoView({ block: "center" });
+  }
+
+  window.addEventListener("hashchange", openNewReview);
+  document.body.addEventListener("htmx:afterSettle", function (e) {
+    if (e.detail.target.id === "review-form-container") openNewReview();
+  });
+  document.body.addEventListener("click", function (e) {
+    // Clicking the same link twice does not change the hash
+    if (e.target.closest('a[href="#skriv-ny"]')) setTimeout(openNewReview);
+  });
+
   if (document.getElementById("my-reviews")) {
     htmx.ajax("POST", "/api/mine-anmeldelser", {
       target: "#my-reviews",

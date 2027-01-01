@@ -330,7 +330,7 @@ test("reminds only when a review is missing or outdated", async () => {
   await makeOlder(215);
   assert.match(await ask("a"), /Du anmeldte Storgata 1 for 7 måneder siden/);
   assert.match(await ask("a", ""), /Du anmeldte Storgata 1 for 7 måneder siden/);
-  assert.match(await (await fetch(`${base}/api/min-anmeldelse/${KEY}?clientId=a`)).text(), /Har noe endret seg/);
+  assert.match(await (await fetch(`${base}/api/min-anmeldelse/${KEY}?clientId=a`)).text(), /Fortsatt enig i anmeldelsen din/);
 });
 
 test("confirming an old review removes the reminder but keeps its date and the totals", async () => {
@@ -364,6 +364,22 @@ test("confirming an old review removes the reminder but keeps its date and the t
   const renewed = (await getReviews())[0].data();
   assert.equal(renewed.confirmedAt, undefined);
   assert.equal(renewed.previous[0].confirmedAt, undefined);
+});
+
+test("a new version starts with the facts, but not the opinions or price, of the last one", async () => {
+  await canteen(KEY, { companies: [{ name: "Firma AS" }, { name: "Annet AS" }] });
+  await post("/api/anmeldelse", {
+    addressKey: KEY, clientId: "a", rating: "4", comment: "Gammel mening", tags: "good_salad", companyName: "Annet AS",
+    paymentType: "per_visit", price: "85", servingType: "buffet", employeeDiscount: "false",
+  });
+  await makeOlder(215);
+  const html = await (await fetch(`${base}/api/min-anmeldelse/${KEY}?clientId=a`)).text();
+  const form = html.slice(html.indexOf('id="skriv-ny"'), html.indexOf("<summary>Rediger"));
+  assert.match(form, /value="Annet AS" selected/);
+  for (const value of ["per_visit", "buffet", "false"]) assert.match(form, new RegExp(`value="${value}" checked`));
+  assert.equal(form.match(/ checked/g).length, 3);
+  assert.match(form, /placeholder="Sist: 85"[^>]* value=""/);
+  assert.doesNotMatch(form, /Gammel mening/);
 });
 
 test("rate limit follows the visitor, not the changing Google edge address", async () => {
