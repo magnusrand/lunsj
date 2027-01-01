@@ -38,9 +38,8 @@
     <input type="hidden" name="companyName" value="<%= companies[0].name %>">
   <% } %>
 
-  <% var hasDetails = isEdit && ['paymentType', 'price', 'servingType', 'employeeDiscount'].some(field => review[field] != null); %>
-  <details class="form-details"<%= hasDetails ? ' open' : '' %>>
-    <summary class="form-details-summary">Legg til pris og detaljer (valgfritt)</summary>
+  <details class="form-details" open>
+    <summary class="form-details-summary">Pris og detaljer (valgfritt)</summary>
     <div class="form-details-content">
 
       <fieldset class="form-fieldset">
