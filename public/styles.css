@@ -338,6 +338,12 @@ h3 {
   outline-color: #fff;
 }
 
+/* Outside the white field, so the white ring is seen against the green */
+.hero .search-bar input:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+
 /* Search results are light boxes on the green banner */
 .hero #search-results {
   color: var(--text);
