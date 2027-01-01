@@ -7,10 +7,12 @@ const admin = require("firebase-admin");
 
 admin.initializeApp();
 
-const { searchCompanies, getCompany } = require("./lib/brreg");
+const { searchCompanies, searchCompaniesByAddress, getCompany } = require("./lib/brreg");
 const { normalizeAddress } = require("./lib/address");
 const { geocodeAddress } = require("./lib/kartverket");
 const dates = require("./lib/dates");
+const canteenLists = require("./lib/canteens");
+const { TAGS, countedTags } = require("./lib/tags");
 const { text, documentId, parseReview } = require("./lib/validation");
 const {
   getCanteen,
@@ -19,20 +21,22 @@ const {
   addReview,
   getReviews,
   getReviewByClientId,
+  getReviewsByClientId,
   updateReview,
+  confirmReview,
   deleteReview,
   deletePreviousReview,
   nextReviewDate,
-  getTopCanteens,
-  getTopRatedCanteens,
+  setHelpful,
+  getReviewedCanteens,
   getRecentReviews,
   getCanteensAtAddress,
   getNextCanteenKey,
   addFeedback,
-  getAllCanteensWithCoordinates,
   backfillCoordinates,
 } = require("./lib/firestore");
 
+const SITE_URL = "https://god-lunsj.web.app";
 const expressApp = express();
 
 // Through Firebase Hosting, X-Forwarded-For is "visitor, Google edge", and the
@@ -93,15 +97,18 @@ function sharedLimiter(max) {
 const sharedWriteLimiter = sharedLimiter(300);
 const sharedSearchLimiter = sharedLimiter(3000);
 expressApp.post("/api/sok-bedrift", searchLimiter, sharedSearchLimiter);
+expressApp.post("/api/mine-anmeldelser", searchLimiter, sharedSearchLimiter);
 expressApp.post("/api/anmeldelse", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/endre-anmeldelse", writeLimiter, sharedWriteLimiter);
+expressApp.post("/api/bekreft-anmeldelse", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/slett-anmeldelse", writeLimiter, sharedWriteLimiter);
+expressApp.post("/api/nyttig", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/velg-bedrift", selectCompanyLimiter, sharedWriteLimiter);
 expressApp.post("/api/legg-til-kantine", writeLimiter, sharedWriteLimiter);
 expressApp.post("/api/tilbakemelding", writeLimiter, sharedWriteLimiter);
 
 expressApp.set("view engine", "ejs");
-Object.assign(expressApp.locals, dates);
+Object.assign(expressApp.locals, dates, canteenLists, { TAGS, countedTags, SITE_URL });
 // Browsers cache static files for an hour. A new address per deploy keeps an old
 // script or stylesheet from being used with new HTML.
 expressApp.locals.assetVersion = encodeURIComponent(
@@ -142,16 +149,49 @@ async function isCanteenAtAddress(addressKey, baseAddressKey) {
 
 // Landing page
 expressApp.get("/", asyncRoute(async (req, res) => {
-  try {
-    const [topCanteens, topRatedCanteens] = await Promise.all([
-      getTopCanteens(6).catch((e) => { console.error("getTopCanteens error:", e); return []; }),
-      getTopRatedCanteens(6).catch((e) => { console.error("getTopRatedCanteens error:", e); return []; }),
-    ]);
-    res.render("index", { topCanteens, topRatedCanteens });
-  } catch (err) {
+  const canteens = await getReviewedCanteens().catch((err) => {
     console.error("Error loading landing page:", err);
-    res.render("index", { topCanteens: [], topRatedCanteens: [] });
-  }
+    return [];
+  });
+  res.render("index", {
+    popular: canteenLists.mostReviewed(canteens, 5),
+    best: canteenLists.topRated(canteens, 5),
+    cities: canteenLists.cities(canteens).slice(0, 8),
+  });
+}));
+
+/** All canteens, or those in one city, in the order the visitor picked. */
+async function renderCanteenList(req, res, slug) {
+  const canteens = await getReviewedCanteens();
+  const cities = canteenLists.cities(canteens);
+  const city = slug ? cities.find((c) => c.slug === slug) : null;
+  if (slug && !city) return res.status(404).render("404");
+
+  const sortKey = Object.hasOwn(canteenLists.SORTS, text(req.query.sorter)) ? req.query.sorter : "vurdering";
+  const shown = city ? canteens.filter((c) => canteenLists.citySlug(c.city) === slug) : canteens;
+  res.render("canteen-list", {
+    canteens: canteenLists.SORTS[sortKey].sort(shown),
+    city,
+    cities,
+    sortKey,
+    path: city ? `/by/${slug}` : "/kantiner",
+  });
+}
+
+expressApp.get("/kantiner", asyncRoute((req, res) => renderCanteenList(req, res, null)));
+expressApp.get("/by/:city", asyncRoute((req, res) => renderCanteenList(req, res, req.params.city)));
+
+expressApp.get("/sitemap.xml", asyncRoute(async (req, res) => {
+  const canteens = await getReviewedCanteens();
+  const paths = [
+    "/", "/kart", "/kantiner",
+    ...canteenLists.cities(canteens).map((c) => `/by/${c.slug}`),
+    ...canteens.map((c) => `/kantine/${encodeURIComponent(c.addressKey)}`),
+  ];
+  const urls = paths.map((p) => `<url><loc>${SITE_URL}${p.replace(/&/g, "&amp;").replace(/'/g, "&apos;")}</loc></url>`);
+  res.type("application/xml").send(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`
+  );
 }));
 
 // Canteen page
@@ -184,15 +224,19 @@ expressApp.get("/kantine/:addressKey", asyncRoute(async (req, res) => {
   }
 }));
 
-// Search companies via Brreg
+// Search companies via Brreg, by street address or by name
 expressApp.post("/api/sok-bedrift", asyncRoute(async (req, res) => {
   const query = text(req.body.query, 100);
   if (query.length < 2) {
     return res.send("");
   }
   try {
-    const companies = await searchCompanies(query);
-    res.render("search-results", { companies });
+    const atAddress = await searchCompaniesByAddress(query).catch((err) => {
+      console.error("Address search error:", err);
+      return null;
+    });
+    const companies = atAddress || (await searchCompanies(query));
+    res.render("search-results", { companies, isAddress: Boolean(atAddress) });
   } catch (err) {
     console.error("Brreg search error:", err);
     res.send('<p class="error-text">Søket feilet. Prøv igjen.</p>');
@@ -335,6 +379,51 @@ expressApp.get("/api/min-anmeldelse/:addressKey", asyncRoute(async (req, res) =>
   }
 }));
 
+/**
+ * What to remind a visitor about, or null. Looks at their regular canteen, or
+ * the one they reviewed last if they have not chosen a regular one.
+ */
+function reviewPrompt(items, regularKey) {
+  const item = regularKey ? items.find((i) => i.canteen.addressKey === regularKey) : items[0];
+  if (!item) return { addressKey: regularKey, review: null, street: null };
+  if (!dates.isOutdated(item.review)) return null;
+  return { addressKey: item.canteen.addressKey, review: item.review, street: item.canteen.street };
+}
+
+/** The visitor's own reviews, outdated ones first, and possibly a reminder in the banner. */
+async function renderMyReviews(req, res, clientId) {
+  const items = await getReviewsByClientId(clientId);
+  const prompt = req.body.hidePrompt === "true" ? null : reviewPrompt(items, documentId(req.body.regularCanteen));
+  const outdated = items.filter((item) => dates.isOutdated(item.review));
+  const current = items.filter((item) => !dates.isOutdated(item.review));
+  res.render("partials/my-reviews", { items: [...outdated, ...current], prompt });
+}
+
+// POST keeps the client ID out of URLs, and so out of request logs
+expressApp.post("/api/mine-anmeldelser", asyncRoute(async (req, res) => {
+  const clientId = text(req.body.clientId, 100);
+  if (!clientId) return res.status(204).send("");
+  try {
+    await renderMyReviews(req, res, clientId);
+  } catch (err) {
+    console.error("My reviews error:", err);
+    res.status(204).send("");
+  }
+}));
+
+// The visitor still stands by an old review
+expressApp.post("/api/bekreft-anmeldelse", asyncRoute(async (req, res) => {
+  const addressKey = documentId(req.body.addressKey);
+  const reviewId = documentId(req.body.reviewId);
+  const clientId = text(req.body.clientId, 100);
+  if (!addressKey || !reviewId || !clientId) return res.status(400).send("");
+
+  const result = await confirmReview(addressKey, reviewId, clientId);
+  if (result.notFound) return res.status(404).send("");
+  if (req.body.onFrontPage === "true") return renderMyReviews(req, res, clientId);
+  return redirectToCanteen(req, res, addressKey);
+}));
+
 // Update existing review
 expressApp.post("/api/endre-anmeldelse", asyncRoute(async (req, res) => {
   const addressKey = documentId(req.body.addressKey);
@@ -393,6 +482,19 @@ expressApp.post("/api/slett-anmeldelse", asyncRoute(async (req, res) => {
     console.error("Delete review error:", err);
     res.send('<p class="error-text">Kunne ikke slette anmeldelsen. Prøv igjen.</p>');
   }
+}));
+
+// Mark or unmark a review as helpful
+expressApp.post("/api/nyttig", asyncRoute(async (req, res) => {
+  const addressKey = documentId(req.body.addressKey);
+  const reviewId = documentId(req.body.reviewId);
+  const clientId = text(req.body.clientId, 100);
+  const helpful = req.body.helpful === "true";
+  if (!addressKey || !reviewId || !clientId) return res.status(400).send("");
+
+  const result = await setHelpful(addressKey, reviewId, clientId, helpful);
+  if (result.notFound) return res.status(404).send("");
+  res.render("partials/helpful-form", { addressKey, reviewId, count: result.count, marked: helpful });
 }));
 
 // Recent reviews (HTMX lazy load)
@@ -512,7 +614,19 @@ expressApp.post("/api/tilbakemelding", asyncRoute(async (req, res) => {
 // Map page
 expressApp.get("/kart", asyncRoute(async (req, res) => {
   try {
-    const canteens = await getAllCanteensWithCoordinates();
+    const canteens = (await getReviewedCanteens())
+      .filter((c) => c.lat != null && c.lon != null)
+      .map((c) => ({
+        addressKey: c.addressKey,
+        name: c.street,
+        place: `${c.canteenName ? `${c.canteenName}, ` : ""}${canteenLists.cityName(c.city)}`,
+        rating: c.averageRating,
+        score: canteenLists.formatRating(c.averageRating),
+        level: canteenLists.scoreLevel(c.averageRating),
+        totalReviews: c.totalReviews,
+        lat: c.lat,
+        lon: c.lon,
+      }));
     const focusKey = req.query.kantine || null;
     const focusCanteen = focusKey ? canteens.find((c) => c.addressKey === focusKey) : null;
     res.render("map", { canteens, focusCanteen, needsMap: true });

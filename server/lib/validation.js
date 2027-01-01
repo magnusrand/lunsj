@@ -1,3 +1,5 @@
+const { TAGS } = require("./tags");
+
 /**
  * Request bodies and query strings can contain arrays or objects. Always go
  * through text() before using a value, so handlers only ever see strings.
@@ -36,6 +38,8 @@ function parseReview(body) {
   return {
     rating: integer(body.rating, 1, 5),
     comment: text(body.comment, 500),
+    // One checked box arrives as a string, several as an array
+    tags: Object.keys(TAGS).filter((tag) => [].concat(body.tags).includes(tag)),
     companyName: text(body.companyName),
     paymentType: oneOf(body.paymentType, ["subscription", "per_visit"]),
     price: integer(body.price, 1, 9999),

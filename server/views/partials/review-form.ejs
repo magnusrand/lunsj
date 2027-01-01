@@ -1,4 +1,9 @@
-<% var isEdit = Boolean(review); %>
+<%
+  var isEdit = Boolean(review);
+  // A new version starts with the facts from the previous one. Opinions start empty.
+  var facts = review || locals.previous || {};
+  var isPrefilled = !isEdit && ['paymentType', 'servingType', 'employeeDiscount'].some(field => facts[field] != null);
+%>
 <form
   class="review-form"
   hx-post="<%= isEdit ? '/api/endre-anmeldelse' : '/api/anmeldelse' %>"
@@ -15,17 +20,7 @@
 
   <%- include('star-input', { review, formId }) %>
 
-  <% if (companies.length > 1) { %>
-    <label for="company-select-<%= formId %>" class="sr-only">Velg bedrift</label>
-    <select name="companyName" id="company-select-<%= formId %>" class="form-select">
-      <option value="">Velg bedrift (valgfritt)</option>
-      <% companies.forEach(c => { %>
-        <option value="<%= c.name %>"<%= (isEdit && review.companyName === c.name) ? ' selected' : '' %>><%= c.name %></option>
-      <% }) %>
-    </select>
-  <% } else if (companies.length === 1) { %>
-    <input type="hidden" name="companyName" value="<%= companies[0].name %>">
-  <% } %>
+  <%- include('tag-input', { review }) %>
 
   <textarea
     name="comment"
@@ -36,35 +31,50 @@
     aria-label="Kommentar"
   ><%= isEdit && review.comment ? review.comment : '' %></textarea>
 
+  <% if (companies.length > 1) { %>
+    <label for="company-select-<%= formId %>" class="sr-only">Velg bedrift</label>
+    <select name="companyName" id="company-select-<%= formId %>" class="form-select">
+      <option value="">Velg bedrift (valgfritt)</option>
+      <% companies.forEach(c => { %>
+        <option value="<%= c.name %>"<%= (facts.companyName === c.name) ? ' selected' : '' %>><%= c.name %></option>
+      <% }) %>
+    </select>
+  <% } else if (companies.length === 1) { %>
+    <input type="hidden" name="companyName" value="<%= companies[0].name %>">
+  <% } %>
+
   <details class="form-details" open>
-    <summary class="form-details-summary">Om kantinen (valgfritt)</summary>
+    <summary class="form-details-summary">Pris og detaljer (valgfritt)</summary>
     <div class="form-details-content">
+      <% if (isPrefilled) { %><p class="form-hint">Fylt ut fra forrige anmeldelse. Endre det som ikke stemmer lenger.</p><% } %>
 
       <fieldset class="form-fieldset">
         <legend class="form-label">Betalingstype</legend>
         <div class="form-radio-group">
           <label class="form-radio-label">
-            <input type="radio" name="paymentType" value="subscription"<%= (isEdit && review.paymentType === 'subscription') ? ' checked' : '' %>>
+            <input type="radio" name="paymentType" value="subscription"<%= (facts.paymentType === 'subscription') ? ' checked' : '' %>>
             Abonnement
           </label>
           <label class="form-radio-label">
-            <input type="radio" name="paymentType" value="per_visit"<%= (isEdit && review.paymentType === 'per_visit') ? ' checked' : '' %>>
+            <input type="radio" name="paymentType" value="per_visit"<%= (facts.paymentType === 'per_visit') ? ' checked' : '' %>>
             Betale per gang
           </label>
         </div>
       </fieldset>
 
       <%
-        var showPrice = isEdit && review.paymentType;
+        var showPrice = facts.paymentType;
         var priceLabelText = 'Ca. pris';
         var pricePlaceholder = 'f.eks. 850';
-        if (isEdit && review.paymentType === 'subscription') {
+        if (facts.paymentType === 'subscription') {
           priceLabelText = 'Ca. pris (kr/mnd)';
           pricePlaceholder = 'f.eks. 850';
-        } else if (isEdit && review.paymentType === 'per_visit') {
+        } else if (facts.paymentType === 'per_visit') {
           priceLabelText = 'Ca. pris (kr/lunsj)';
           pricePlaceholder = 'f.eks. 85';
         }
+        // Prices change, so the last one is only shown as a hint
+        if (!isEdit && facts.price != null) pricePlaceholder = 'Sist: ' + facts.price;
       %>
       <div class="price-group" style="<%= showPrice ? '' : 'display: none;' %>">
         <label class="form-label" for="price-input-<%= formId %>"><%= priceLabelText %></label>
@@ -75,15 +85,15 @@
         <legend class="form-label">Serveringstype</legend>
         <div class="form-radio-group">
           <label class="form-radio-label">
-            <input type="radio" name="servingType" value="buffet"<%= (isEdit && review.servingType === 'buffet') ? ' checked' : '' %>>
+            <input type="radio" name="servingType" value="buffet"<%= (facts.servingType === 'buffet') ? ' checked' : '' %>>
             Buffet
           </label>
           <label class="form-radio-label">
-            <input type="radio" name="servingType" value="specific_dish"<%= (isEdit && review.servingType === 'specific_dish') ? ' checked' : '' %>>
+            <input type="radio" name="servingType" value="specific_dish"<%= (facts.servingType === 'specific_dish') ? ' checked' : '' %>>
             Kjøp en spesifikk rett
           </label>
           <label class="form-radio-label">
-            <input type="radio" name="servingType" value="by_weight"<%= (isEdit && review.servingType === 'by_weight') ? ' checked' : '' %>>
+            <input type="radio" name="servingType" value="by_weight"<%= (facts.servingType === 'by_weight') ? ' checked' : '' %>>
             Betaling per vekt
           </label>
         </div>
@@ -93,11 +103,11 @@
         <legend class="form-label">Ansattrabatt</legend>
         <div class="form-radio-group">
           <label class="form-radio-label">
-            <input type="radio" name="employeeDiscount" value="true"<%= (isEdit && review.employeeDiscount === true) ? ' checked' : '' %>>
+            <input type="radio" name="employeeDiscount" value="true"<%= (facts.employeeDiscount === true) ? ' checked' : '' %>>
             Ja
           </label>
           <label class="form-radio-label">
-            <input type="radio" name="employeeDiscount" value="false"<%= (isEdit && review.employeeDiscount === false) ? ' checked' : '' %>>
+            <input type="radio" name="employeeDiscount" value="false"<%= (facts.employeeDiscount === false) ? ' checked' : '' %>>
             Nei
           </label>
         </div>

@@ -1,0 +1,25 @@
+<% const outdated = isOutdated(review); %>
+<li<%- outdated ? ' class="is-outdated"' : '' %>>
+  <a href="/kantine/<%= encodeURIComponent(canteen.addressKey) %>#reviews-section" class="canteen-row">
+    <span class="canteen-row-text">
+      <span class="canteen-row-name"><%= canteen.street %></span>
+      <span class="canteen-row-place"><%= canteen.canteenName ? canteen.canteenName + ', ' : '' %><%= cityName(canteen.city) %></span>
+      <span class="my-review-row-rating">
+        <span class="sr-only">Du ga</span>
+        <%- include('star-rating', { rating: review.rating }) %>
+        <%- include('review-date', { review, showExact: false }) %>
+      </span>
+      <% if (review.comment) { %><span class="my-review-row-comment"><%= review.comment %></span><% } %>
+    </span>
+    <span class="canteen-row-meta">
+      <span>Snitt <%= formatRating(canteen.averageRating) %></span>
+    </span>
+  </a>
+  <% if (outdated) { %>
+  <div class="review-actions">
+    <span>Fortsatt enig?</span>
+    <%- include('confirm-review-form', { addressKey: canteen.addressKey, reviewId: review.id, onFrontPage: true }) %>
+    <a class="btn btn-small btn-primary" href="/kantine/<%= encodeURIComponent(canteen.addressKey) %>#skriv-ny">Nei, skriv ny<span class="sr-only"> anmeldelse av <%= canteen.street %></span></a>
+  </div>
+  <% } %>
+</li>

@@ -1,5 +1,6 @@
 <span class="review-date">
   <time datetime="<%= toDate(review.createdAt).toISOString() %>" title="<%= formatDate(review.createdAt) %>"><%= timeAgo(review.createdAt) %></time><% if (showExact) { %> &middot; <%= formatDate(review.createdAt) %><% } %>
+  <% if (review.confirmedAt) { %><span title="<%= formatDate(review.confirmedAt) %>">(bekreftet <%= timeAgo(review.confirmedAt) %>)</span><% } %>
   <% if (review.updatedAt) { %><span class="review-edited">(redigert)</span><% } %>
 </span>
-<% if (isOverAYearOld(review.createdAt)) { %><span class="review-old">Over ett år gammel</span><% } %>
+<% if (isOverAYearOld(validFrom(review))) { %><span class="review-old">Over ett år gammel</span><% } %>

@@ -1,0 +1,6 @@
+<ul class="chips">
+  <% cities.forEach(c => { %>
+  <li><a class="chip" href="/by/<%= c.slug %>"<%- locals.current === c.slug ? ' aria-current="page"' : '' %>><%= c.name %> <span class="chip-count"><%= c.count %></span></a></li>
+  <% }) %>
+  <li><a class="chip" href="/kantiner"<%- locals.current === '' ? ' aria-current="page"' : '' %>>Alle kantiner</a></li>
+</ul>

@@ -10,6 +10,9 @@
   <% if (review.comment) { %>
     <p class="review-comment"><%= review.comment %></p>
   <% } %>
+  <% if ((review.tags || []).some(tag => TAGS[tag])) { %>
+    <p class="review-tags"><%= review.tags.filter(tag => TAGS[tag]).map(tag => TAGS[tag]).join(', ') %></p>
+  <% } %>
   <% if (previous.length > 0) { %>
   <details class="review-previous">
     <summary>
@@ -29,4 +32,5 @@
     </ol>
   </details>
   <% } %>
+  <%- include('helpful-form', { addressKey, reviewId: review.id, count: review.helpfulCount }) %>
 </div>

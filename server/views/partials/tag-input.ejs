@@ -1,0 +1,8 @@
+<fieldset class="form-fieldset tag-input">
+  <legend class="form-label">Hva beskriver kantinen? (valgfritt)</legend>
+  <div class="chips">
+    <% Object.entries(TAGS).forEach(([key, label]) => { %>
+    <label class="chip chip-check"><input type="checkbox" name="tags" value="<%= key %>"<%= review && (review.tags || []).includes(key) ? ' checked' : '' %>><%= label %></label>
+    <% }) %>
+  </div>
+</fieldset>

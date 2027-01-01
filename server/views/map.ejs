@@ -1,11 +1,20 @@
-<%- include('partials/header', { title: 'Kantinekart', description: 'Se alle anmeldte kantiner på kartet.' }) %>
+<%- include('partials/header', { title: 'Kantinekart', description: 'Se alle anmeldte kantiner på kartet.', path: '/kart' }) %>
 
 <div class="map-page">
   <div class="map-header">
     <h1>Kantinekart</h1>
-    <p class="map-subtitle">Utforsk anmeldte kantiner i Norge</p>
+    <div class="map-controls">
+      <button type="button" class="btn btn-primary" id="near-me">Nær meg</button>
+      <fieldset class="map-filter">
+        <legend class="sr-only">Vis kantiner etter vurdering</legend>
+        <label class="chip chip-check"><input type="radio" name="minRating" value="0" checked>Alle</label>
+        <label class="chip chip-check"><input type="radio" name="minRating" value="3">3 og bedre</label>
+        <label class="chip chip-check"><input type="radio" name="minRating" value="4">4 og bedre</label>
+      </fieldset>
+      <p id="map-status" class="map-status" role="status"></p>
+    </div>
   </div>
-  <div id="fullmap" class="fullmap" role="application" aria-label="Kart over kantiner"
+  <div id="fullmap" class="fullmap" role="region" aria-label="Kart over kantiner"
     data-canteens="<%- encodeURIComponent(JSON.stringify(canteens)) %>"
     data-focus="<%- focusCanteen ? encodeURIComponent(JSON.stringify(focusCanteen)) : '' %>"
   ></div>
