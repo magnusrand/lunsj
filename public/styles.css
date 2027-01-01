@@ -372,6 +372,21 @@ h3 {
   font-weight: 500;
 }
 
+.review-prompt .star-input {
+  margin: 0.4rem 0 0;
+}
+
+.review-prompt .star-input label {
+  font-size: 2.1rem;
+  color: #CDBB8C;
+}
+
+.review-prompt .star-input label:hover,
+.review-prompt .star-input label:hover ~ label,
+.review-prompt .star-input input:checked ~ label {
+  color: var(--star);
+}
+
 .review-prompt .review-actions {
   margin-top: 0.6rem;
 }

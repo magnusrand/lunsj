@@ -31,6 +31,29 @@
     document.getElementById("review-prompt").hidden = true;
   });
 
+  // Stars given in the reminder are filled in on the canteen page, until a review is sent
+  document.body.addEventListener("change", function (e) {
+    if (e.target.name !== "rating" || !e.target.closest("#review-prompt")) return;
+    sessionStorage.setItem("lunsj_rating", e.target.value);
+    const nextStep = document.getElementById("prompt-next-step");
+    if (nextStep) nextStep.hidden = false;
+  });
+  // Before htmx follows the redirect, which would skip later events
+  document.body.addEventListener("htmx:beforeOnLoad", function (e) {
+    const sent = e.detail.pathInfo.requestPath === "/api/anmeldelse" && e.detail.xhr.getResponseHeader("HX-Redirect");
+    if (sent) sessionStorage.removeItem("lunsj_rating");
+  });
+  const givenStars = document.getElementById("star-new-" + sessionStorage.getItem("lunsj_rating"));
+  if (givenStars) givenStars.checked = true;
+
+  // "Finn kantinen min" leads to the search field
+  document.body.addEventListener("click", function (e) {
+    if (!e.target.closest("[data-focus-search]")) return;
+    const input = document.querySelector('.hero input[name="query"]');
+    input.scrollIntoView({ block: "center" });
+    input.focus();
+  });
+
   // Replace the empty form with the visitor's own review, if there is one
   function checkExistingReview() {
     const container = document.getElementById("review-form-container");

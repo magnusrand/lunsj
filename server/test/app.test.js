@@ -338,8 +338,8 @@ test("front page lists only the visitor's own reviews", async () => {
 test("reminds only when a review is missing or outdated", async () => {
   const ask = async (clientId, regularCanteen = KEY) =>
     (await post("/api/mine-anmeldelser", { clientId, regularCanteen })).text();
-  assert.match(await ask("a"), /ikke anmeldt den faste kantinen din ennå/);
-  assert.match(await ask("a", ""), /ikke anmeldt noen kantine ennå/);
+  assert.match(await ask("a"), /Hvor mange stjerner får den faste kantinen din/);
+  assert.match(await ask("a", ""), /data-focus-search/);
 
   await post("/api/anmeldelse", { addressKey: KEY, clientId: "a", rating: "4" });
   assert.doesNotMatch(await ask("a"), /data-dismiss-prompt/);
