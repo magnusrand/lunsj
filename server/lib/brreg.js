@@ -1,3 +1,5 @@
+const { findAddresses } = require("./kartverket");
+
 const BRREG_BASE = "https://data.brreg.no/enhetsregisteret/api";
 const FETCH_TIMEOUT_MS = 5000;
 
@@ -21,6 +23,73 @@ function setCache(key, data) {
     const oldest = cache.keys().next().value;
     cache.delete(oldest);
   }
+}
+
+function isRelevant(company) {
+  return (company.forretningsadresse || company.beliggenhetsadresse) && !/ holding/i.test(company.navn);
+}
+
+function toSearchResult(company) {
+  const address = company.forretningsadresse || company.beliggenhetsadresse;
+  const place = `${address.postnummer || ""} ${address.poststed || ""}`;
+  return {
+    organisasjonsnummer: company.organisasjonsnummer,
+    navn: company.navn,
+    address: [(address.adresse || []).join(", "), place].filter(Boolean).join(", ").trim(),
+  };
+}
+
+/** "Karl Johans gt. 5" and "Drammensvn 5" are common short forms. */
+function spellOutStreet(value) {
+  return value
+    .toLowerCase()
+    .replace(/(^|\s)gt\.?(?=\s)/g, "$1gate")
+    .replace(/(\p{L})gt\.?(?=\s)/gu, "$1gata")
+    .replace(/(\p{L})vn\.?(?=\s)/gu, "$1veien");
+}
+
+/** Street and house number at the start of a text, or null. A letter after the number is ignored. */
+function parseStreet(value) {
+  const match = spellOutStreet(value.trim()).match(/^(\p{L}.*?)\s+(\d+)\s?\p{L}?(?=$|[\s,])/u);
+  return match && { street: match[1], number: match[2] };
+}
+
+/**
+ * Companies with their main office at an address, largest first.
+ * Returns null if the query is not a real street address.
+ * Brreg matches any word of an address, so Kartverket finds the postal codes
+ * first, and the street and number are compared here.
+ */
+async function searchCompaniesByAddress(query) {
+  const wanted = parseStreet(query);
+  if (!wanted) return null;
+  const cacheKey = `address:${query.toLowerCase()}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  const isWanted = (a) => a && a.number === wanted.number && a.street.toLowerCase() === wanted.street;
+  const addresses = (await findAddresses(spellOutStreet(query))).filter(isWanted);
+  if (addresses.length === 0) return null;
+
+  const longestWord = wanted.street.split(/\s+/).sort((a, b) => b.length - a.length)[0];
+  const params = new URLSearchParams({
+    "forretningsadresse.adresse": longestWord,
+    "forretningsadresse.postnummer": [...new Set(addresses.map((a) => a.postalCode))].join(","),
+    fraAntallAnsatte: "5",
+    sort: "antallAnsatte,desc",
+    size: "300",
+  });
+  const res = await fetch(`${BRREG_BASE}/enheter?${params}`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`Brreg API returned ${res.status}`);
+  const data = await res.json();
+
+  const results = ((data._embedded && data._embedded.enheter) || [])
+    .filter(isRelevant)
+    .filter((company) => (company.forretningsadresse?.adresse || []).some((line) => isWanted(parseStreet(line))))
+    .slice(0, 15)
+    .map(toSearchResult);
+  setCache(cacheKey, results);
+  return results;
 }
 
 /**
@@ -52,22 +121,7 @@ async function searchCompanies(query) {
   const data = await res.json();
   const enheter = (data._embedded && data._embedded.enheter) || [];
 
-  const results = enheter
-    .filter((e) => (e.forretningsadresse || e.beliggenhetsadresse) && !/ holding/i.test(e.navn))
-    .map((e) => {
-      const addr = e.forretningsadresse || e.beliggenhetsadresse;
-      const streetParts = addr.adresse || [];
-      const street = streetParts.join(", ");
-      const addressStr = street
-        ? `${street}, ${addr.postnummer || ""} ${addr.poststed || ""}`
-        : `${addr.postnummer || ""} ${addr.poststed || ""}`;
-
-      return {
-        organisasjonsnummer: e.organisasjonsnummer,
-        navn: e.navn,
-        address: addressStr.trim(),
-      };
-    });
+  const results = enheter.filter(isRelevant).map(toSearchResult);
 
   setCache(cacheKey, results);
   return results;
@@ -127,4 +181,4 @@ async function getCompany(orgnr) {
   return result;
 }
 
-module.exports = { searchCompanies, getCompany };
+module.exports = { searchCompanies, searchCompaniesByAddress, getCompany };

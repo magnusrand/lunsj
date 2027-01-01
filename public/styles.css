@@ -338,6 +338,15 @@ h3 {
   outline-color: #fff;
 }
 
+/* Search results are light boxes on the green banner */
+.hero #search-results {
+  color: var(--text);
+}
+
+.hero #search-results :focus-visible {
+  outline-color: var(--primary);
+}
+
 .hero #search-results > p:not(.sr-only) {
   background: var(--bg-card);
   border-radius: var(--radius-small);

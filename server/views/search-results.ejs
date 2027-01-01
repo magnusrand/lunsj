@@ -1,5 +1,5 @@
 <% if (companies.length === 0) { %>
-  <p class="empty-text">Ingen treff. Pr&#248;v et annet s&#248;keord.</p>
+  <p class="empty-text"><%= isAddress ? 'Ingen bedrifter med minst fem ansatte er registrert på denne adressen. Søk på bedriftsnavn, eller legg til kantinen selv.' : 'Ingen treff. Prøv et annet søkeord.' %></p>
 <% } else { %>
   <p class="sr-only"><%= companies.length %> resultat<%= companies.length !== 1 ? 'er' : '' %> funnet</p>
   <ul class="search-results" role="listbox">

@@ -7,7 +7,7 @@ const admin = require("firebase-admin");
 
 admin.initializeApp();
 
-const { searchCompanies, getCompany } = require("./lib/brreg");
+const { searchCompanies, searchCompaniesByAddress, getCompany } = require("./lib/brreg");
 const { normalizeAddress } = require("./lib/address");
 const { geocodeAddress } = require("./lib/kartverket");
 const dates = require("./lib/dates");
@@ -224,15 +224,19 @@ expressApp.get("/kantine/:addressKey", asyncRoute(async (req, res) => {
   }
 }));
 
-// Search companies via Brreg
+// Search companies via Brreg, by street address or by name
 expressApp.post("/api/sok-bedrift", asyncRoute(async (req, res) => {
   const query = text(req.body.query, 100);
   if (query.length < 2) {
     return res.send("");
   }
   try {
-    const companies = await searchCompanies(query);
-    res.render("search-results", { companies });
+    const atAddress = await searchCompaniesByAddress(query).catch((err) => {
+      console.error("Address search error:", err);
+      return null;
+    });
+    const companies = atAddress || (await searchCompanies(query));
+    res.render("search-results", { companies, isAddress: Boolean(atAddress) });
   } catch (err) {
     console.error("Brreg search error:", err);
     res.send('<p class="error-text">Søket feilet. Prøv igjen.</p>');

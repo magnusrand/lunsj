@@ -59,4 +59,26 @@ async function geocodeAddress(street, postalCode, city) {
   }
 }
 
-module.exports = { geocodeAddress };
+/**
+ * Real addresses matching free text, such as "Storgata 1 Oslo", as
+ * [{ street, number, postalCode }]. Without a city there can be many.
+ */
+async function findAddresses(query) {
+  const cacheKey = `find:${query.toLowerCase()}`;
+  const cached = getCached(cacheKey);
+  if (cached !== null) return cached;
+
+  const url = `${GEONORGE_BASE}?sok=${encodeURIComponent(query)}&treffPerSide=200`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`Geonorge API returned ${res.status}`);
+  const data = await res.json();
+  const addresses = (data.adresser || []).map((a) => ({
+    street: a.adressenavn || "",
+    number: String(a.nummer || ""),
+    postalCode: a.postnummer || "",
+  }));
+  setCache(cacheKey, addresses);
+  return addresses;
+}
+
+module.exports = { geocodeAddress, findAddresses };

@@ -11,7 +11,26 @@ process.env.GCLOUD_PROJECT = "demo-lunsj";
 // Never call the real address and company registries from tests
 const realFetch = global.fetch;
 global.fetch = (url, options) => {
-  if (String(url).includes("geonorge.no")) return Promise.resolve(Response.json({ adresser: [] }));
+  if (String(url).includes("geonorge.no")) {
+    const query = new URL(url).searchParams.get("sok").toLowerCase();
+    const number = query.match(/^karl johans gate (5|9)b?(?=$|[ ,])/)?.[1];
+    const adresser = number ? [{ adressenavn: "Karl Johans gate", nummer: Number(number), postnummer: "0154" }] : [];
+    return Promise.resolve(Response.json({ adresser }));
+  }
+  if (String(url).includes("brreg.no") && String(url).includes("/enheter?")) {
+    const company = (navn, ...adresse) => ({
+      navn, organisasjonsnummer: "123456789", forretningsadresse: { adresse, postnummer: "0154", poststed: "OSLO" },
+    });
+    const enheter = new URL(url).searchParams.has("navn")
+      ? [company("Navnetreff AS", "Annen gate 5")]
+      : [
+          company("Riktig AS", "Karl Johans gate 5"),
+          company("Oppgang AS", "3. etasje", "Karl Johans gt. 5B"),
+          company("Feil nummer AS", "Karl Johans gate 55"),
+          company("Feil gate AS", "Johans gate 5"),
+        ];
+    return Promise.resolve(Response.json({ _embedded: { enheter } }));
+  }
   if (String(url).includes("brreg.no")) {
     return Promise.resolve(Response.json({
       navn: "Firma AS",
@@ -380,6 +399,19 @@ test("a new version starts with the facts, but not the opinions or price, of the
   assert.equal(form.match(/ checked/g).length, 3);
   assert.match(form, /placeholder="Sist: 85"[^>]* value=""/);
   assert.doesNotMatch(form, /Gammel mening/);
+});
+
+test("search finds companies at an exact address, and by name otherwise", async () => {
+  const search = async (query) => {
+    const html = await (await post("/api/sok-bedrift", { query })).text();
+    return [...html.matchAll(/company-name">([^<]*)</g)].map((m) => m[1]);
+  };
+  for (const query of ["Karl Johans gate 5", "karl johans gt. 5, oslo", "Karl Johans gate 5B"]) {
+    assert.deepEqual(await search(query), ["Riktig AS", "Oppgang AS"], query);
+  }
+  for (const query of ["Karl Johan", "Studio 5", "7-Eleven"]) assert.deepEqual(await search(query), ["Navnetreff AS"], query);
+  assert.deepEqual(await search("Karl Johans gate 9"), []);
+  assert.match(await (await post("/api/sok-bedrift", { query: "Karl Johans gate 9" })).text(), /registrert på denne adressen/);
 });
 
 test("rate limit follows the visitor, not the changing Google edge address", async () => {
