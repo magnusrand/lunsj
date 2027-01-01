@@ -1,14 +1,21 @@
 <div id="review-prompt" class="review-prompt" hx-swap-oob="true"<%= prompt ? '' : ' hidden' %>>
   <% if (prompt) { const { addressKey, review, street } = prompt; %>
   <p>
-    <% if (!addressKey) { %>Du har ikke anmeldt noen kantine ennå. Hvor spiser du?
-    <% } else if (!review) { %>Du har ikke anmeldt den faste kantinen din ennå.
+    <% if (!addressKey) { %>Hvor mange stjerner får lunsjen på jobben?
+    <% } else if (!review) { %>Hvor mange stjerner får den faste kantinen din?
     <% } else { %>Du <%= review.confirmedAt ? 'bekreftet sist anmeldelsen av' : 'anmeldte' %> <%= street %> <%= timeAgo(validFrom(review)) %>. Fortsatt enig i anmeldelsen din?<% } %>
   </p>
+  <% if (!review) { %><%- include('star-input', { review: null, formId: 'prompt' }) %><% } %>
   <% if (addressKey) { %>
   <div class="review-actions">
     <% if (review) { %><%- include('confirm-review-form', { addressKey, reviewId: review.id, onFrontPage: true }) %><% } %>
     <a class="btn btn-small btn-primary" href="/kantine/<%= encodeURIComponent(addressKey) %>#<%= review ? 'skriv-ny' : 'reviews-section' %>"><%= review ? 'Nei, skriv ny' : 'Gi din anmeldelse' %></a>
+  </div>
+  <% } else { %>
+  <div class="review-actions" id="prompt-next-step" role="status" hidden>
+    <span>Fint! Finn kantinen din, så tar vi med stjernene.</span>
+    <button type="button" class="btn btn-small btn-primary" data-focus-search>Finn kantinen min</button>
+    <a class="btn btn-small" href="/kart">Se på kartet</a>
   </div>
   <% } %>
   <button type="button" class="review-prompt-close" data-dismiss-prompt aria-label="Skjul påminnelsen">&times;</button>
