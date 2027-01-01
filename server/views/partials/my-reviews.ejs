@@ -1,3 +1,5 @@
+<% if (prompt) { %><%- include('regular-canteen-prompt', prompt) %><% } %>
+<% if (items.length > 0) { %>
 <% const shown = 3; const rest = items.slice(shown); %>
 <section class="section">
   <h2 class="section-title">Dine anmeldelser</h2>
@@ -15,3 +17,4 @@
     <% } %>
   </div>
 </section>
+<% } %>

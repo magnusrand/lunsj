@@ -301,7 +301,7 @@ test("helpful counts each visitor once, never the author, and never exposes clie
 test("front page lists only the visitor's own reviews, newest first", async () => {
   await canteen("annen", { street: "Annengata 2" });
   await post("/api/anmeldelse", { addressKey: KEY, clientId: "mine-id", rating: "2", comment: "Min gamle" });
-  await makeOlder(40);
+  await makeOlder(200);
   await post("/api/anmeldelse", { addressKey: "annen", clientId: "mine-id", rating: "5", comment: "Min nye" });
   await post("/api/anmeldelse", { addressKey: KEY, clientId: "other-id", rating: "4", comment: "Andres" });
 
@@ -311,6 +311,21 @@ test("front page lists only the visitor's own reviews, newest first", async () =
   assert.equal(html.match(/Har den endret seg/g).length, 1);
   assert.equal((await post("/api/mine-anmeldelser", { clientId: "unknown" })).status, 204);
   assert.equal((await post("/api/mine-anmeldelser", {})).status, 204);
+});
+
+test("reminds about the regular canteen only when its review is missing or outdated", async () => {
+  const ask = async (clientId, regularCanteen = KEY) =>
+    (await post("/api/mine-anmeldelser", { clientId, regularCanteen })).text();
+  assert.match(await ask("a"), /ikke anmeldt den ennå/);
+  assert.equal(await ask("a", ""), "");
+
+  await post("/api/anmeldelse", { addressKey: KEY, clientId: "a", rating: "4" });
+  assert.doesNotMatch(await ask("a"), /regular-canteen-prompt/);
+  await makeOlder(179);
+  assert.doesNotMatch(await ask("a"), /regular-canteen-prompt/);
+  await makeOlder(215);
+  assert.match(await ask("a"), /Du anmeldte den for 7 måneder siden/);
+  assert.match(await (await fetch(`${base}/api/min-anmeldelse/${KEY}?clientId=a`)).text(), /Stemmer det fortsatt/);
 });
 
 test("rate limit follows the visitor, not the changing Google edge address", async () => {

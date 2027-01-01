@@ -34,7 +34,7 @@
     htmx.ajax("POST", "/api/mine-anmeldelser", {
       target: "#my-reviews",
       swap: "innerHTML",
-      values: { clientId },
+      values: { clientId, regularCanteen: readStored("lunsj_my_canteen", {}).key || "" },
     });
   }
 })();

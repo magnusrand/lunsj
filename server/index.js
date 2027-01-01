@@ -373,17 +373,21 @@ expressApp.get("/api/min-anmeldelse/:addressKey", asyncRoute(async (req, res) =>
   }
 }));
 
-// All of the visitor's own reviews, for the front page.
+// All of the visitor's own reviews, for the front page, and a reminder if their
+// regular canteen has no review from them or only an outdated one.
 // POST keeps the client ID out of URLs, and so out of request logs.
 expressApp.post("/api/mine-anmeldelser", asyncRoute(async (req, res) => {
   const clientId = text(req.body.clientId, 100);
+  const regularKey = documentId(req.body.regularCanteen);
   if (!clientId) return res.status(204).send("");
   try {
     const items = await getReviewsByClientId(clientId);
-    if (items.length === 0) return res.status(204).send("");
-    const now = new Date();
+    const regular = items.find((item) => item.canteen.addressKey === regularKey);
+    const showPrompt = Boolean(regularKey) && (!regular || dates.isOutdated(regular.review.createdAt));
+    if (items.length === 0 && !showPrompt) return res.status(204).send("");
     res.render("partials/my-reviews", {
-      items: items.map((item) => ({ ...item, canRenew: nextReviewDate(item.review) <= now })),
+      items,
+      prompt: showPrompt ? { addressKey: regularKey, review: regular ? regular.review : null } : null,
     });
   } catch (err) {
     console.error("My reviews error:", err);

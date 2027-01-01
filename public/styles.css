@@ -48,7 +48,7 @@ body {
   display: none !important;
 }
 
-main a:not([class]) {
+main a:where(:not([class])) {
   color: var(--primary);
 }
 
@@ -346,6 +346,15 @@ h3 {
 .my-canteen-link {
   display: inline-block;
   margin-top: 1rem;
+  color: inherit;
+}
+
+.regular-canteen-prompt {
+  margin-top: 0.25rem;
+  font-size: 0.9rem;
+}
+
+.regular-canteen-prompt a {
   color: inherit;
 }
 

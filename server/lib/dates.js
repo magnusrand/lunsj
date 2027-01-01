@@ -1,4 +1,6 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** After this, visitors are asked whether their review still holds. */
+const REVIEW_OUTDATED_AFTER_DAYS = 180;
 const TIME_ZONE = "Europe/Oslo";
 
 const relative = new Intl.RelativeTimeFormat("nb", { numeric: "always" });
@@ -34,4 +36,8 @@ function isOverAYearOld(value, now = new Date()) {
   return daysBetween(toDate(value), now) > 365;
 }
 
-module.exports = { DAY_MS, toDate, timeAgo, formatDate, isOverAYearOld };
+function isOutdated(value, now = new Date()) {
+  return daysBetween(toDate(value), now) >= REVIEW_OUTDATED_AFTER_DAYS;
+}
+
+module.exports = { DAY_MS, toDate, timeAgo, formatDate, isOverAYearOld, isOutdated };

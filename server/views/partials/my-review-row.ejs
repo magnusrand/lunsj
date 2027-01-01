@@ -12,7 +12,7 @@
     </span>
     <span class="canteen-row-meta">
       <span>Snitt <%= formatRating(canteen.averageRating) %></span>
-      <% if (canRenew) { %><span class="my-review-row-renew">Har den endret seg?</span><% } %>
+      <% if (isOutdated(review.createdAt)) { %><span class="my-review-row-renew">Har den endret seg?</span><% } %>
     </span>
   </a>
 </li>
