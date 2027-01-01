@@ -105,19 +105,22 @@
       return pin;
     }
 
-    const group = element("button", "map-pin map-group", String(props.point_count));
+    // Words and another shape, so the number is not mistaken for a score
+    const group = element("button", "map-pin map-group", props.point_count + " kantiner");
     group.setAttribute("aria-label", props.point_count + " kantiner, zoom inn");
     group.addEventListener("click", async function (e) {
       e.stopPropagation();
       const source = map.getSource("canteens");
-      const zoom = await source.getClusterExpansionZoom(props.cluster_id);
-      if (zoom <= map.getMaxZoom()) {
-        map.easeTo({ center: feature.geometry.coordinates, zoom });
-        return;
-      }
+      const splitZoom = await source.getClusterExpansionZoom(props.cluster_id);
+      const leaves = await source.getClusterLeaves(props.cluster_id, props.point_count, 0);
+      const members = leaves.map(function (leaf) { return canteens[leaf.properties.index]; });
       // Canteens in the same building never come apart, so list them
-      const leaves = await source.getClusterLeaves(props.cluster_id, 50, 0);
-      openPopup(leaves.map(function (leaf) { return canteens[leaf.properties.index]; }));
+      if (splitZoom > map.getMaxZoom()) return openPopup(members);
+
+      const bounds = new maplibregl.LngLatBounds();
+      members.forEach(function (c) { bounds.extend([c.lon, c.lat]); });
+      const camera = map.cameraForBounds(bounds, { padding: 60 });
+      map.easeTo({ center: bounds.getCenter(), zoom: Math.max(splitZoom, camera ? camera.zoom : 0) });
     });
     return group;
   }
@@ -141,9 +144,10 @@
     markers = visible;
   }
 
-  map.on("load", function () {
+  // "load" also waits for the background map, which can be slow
+  map.once("style.load", function () {
     map.addSource("canteens", {
-      type: "geojson", data: toGeoJson(shown), cluster: true, clusterRadius: 45, clusterMaxZoom: 17,
+      type: "geojson", data: toGeoJson(shown), cluster: true, clusterRadius: 95, clusterMaxZoom: 17,
     });
     // A source is only loaded when a layer uses it
     map.addLayer({ id: "canteens", type: "circle", source: "canteens", paint: { "circle-opacity": 0 } });
